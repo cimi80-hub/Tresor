@@ -1,6 +1,6 @@
 // Service Worker: macht die App offline nutzbar. Tresor-Daten liegen NICHT im Cache,
 // sondern verschlüsselt im Browser-Speicher.
-const CACHE = 'ki-tresor-v2.0.0';
+const CACHE = 'ki-tresor-v2.1.0';
 const FILES = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png', './apple-touch-icon.png'];
 
 self.addEventListener('install', e => {

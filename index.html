@@ -63,13 +63,21 @@ nav button.on{color:var(--txt)}
 #shield{position:fixed;inset:0;background:var(--bg);z-index:50;display:flex;align-items:center;justify-content:center;font-size:60px}
 .suggest{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 12px}
 .suggest button{width:auto;font-size:13px;padding:6px 10px;background:var(--card2);border:1px solid var(--line);font-weight:500;margin:0}
+.idx h3{font-size:15px;color:var(--gold);margin:16px 0 4px;padding-bottom:4px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between}
+.idx .it{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:11px 4px;border-bottom:1px solid #1e2b48;cursor:pointer}
+.idx .it span:first-child{font-weight:500}
+.idx .it small{text-align:right;flex:none;max-width:45%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.idx .it.open{color:var(--gold)}
+.idx .card{margin:4px 0 10px}
+.az{display:flex;flex-wrap:wrap;gap:4px;margin:6px 0}
+.az button{width:auto;padding:4px 8px;font-size:13px;margin:0;background:var(--card2);border:1px solid var(--line);font-weight:500}
 </style>
 </head>
 <body>
 <div id="shield" hidden>🔒</div>
 <main>
   <h1><img src="icon-192.png" alt="">KI-Tresor</h1>
-  <small>Version 2.0 · Verschlüsselt auf deinem Gerät (AES-256)</small>
+  <small>Version 2.1 · Verschlüsselt auf deinem Gerät (AES-256)</small>
   <p id="status" role="status"></p>
 
   <!-- ANMELDUNG -->
@@ -96,7 +104,7 @@ nav button.on{color:var(--txt)}
     <div class="row"><button id="new">+ Neuer Eintrag</button><button id="lock" class="sec">🔒 Sperren</button></div>
     <input id="search" type="search" placeholder="🔎 Suchen …">
     <div class="chips" id="cats"></div>
-    <p id="due" class="mut"></p>
+    <div class="row" style="align-items:center"><p id="due" class="mut" style="flex:2;margin:6px 0"></p><button id="viewBtn" class="small sec" style="flex:none"></button></div>
     <div id="results"></div>
   </section>
 
@@ -203,6 +211,7 @@ const rnd = n => crypto.getRandomValues(new Uint8Array(n));
 let key = null, salt = null, entries = [], settings = {...DEFAULT_SETTINGS}, demo = false;
 let filter = 'Alle', editing = null, idleTimer = null, busy = false, hiddenAt = 0, failCount = 0, blockedUntil = 0;
 let aiHistory = [];
+let view = (() => { try { return localStorage.getItem('ki-tresor-view') || 'index'; } catch { return 'index'; } })();
 
 function msg(s){ $('status').textContent = s; if (s) setTimeout(() => { if ($('status').textContent === s) $('status').textContent = ''; }, 5000); }
 function el(tag, props = {}, ...kids){ const e = document.createElement(tag); for (const [k, v] of Object.entries(props)) { if (k === 'on') for (const [ev, fn] of Object.entries(v)) e.addEventListener(ev, fn); else if (k in e) e[k] = v; else e.setAttribute(k, v); } e.append(...kids.filter(x => x != null && x !== false)); return e; }
@@ -376,10 +385,29 @@ function render(){
   const list = entries
     .filter(e => (filter === 'Alle' || e.kind === filter) && [e.name, e.kind, e.user, e.unit, e.note].join(' ').toLowerCase().includes(q))
     .sort((a, b) => a.name.localeCompare(b.name, 'de'));
-  $('results').replaceChildren(...list.map(entryCard));
+  $('viewBtn').textContent = view === 'index' ? '🗂️ Karten' : '📑 Verzeichnis';
+  if (view === 'index' && list.length) {
+    // Inhaltsverzeichnis: nach Kategorie gruppiert, A–Z, antippen klappt den Eintrag auf
+    const box = el('div', {className:'idx'});
+    const letters = [...new Set(list.map(e => e.name[0].toUpperCase()))].sort((a, b) => a.localeCompare(b, 'de'));
+    if (list.length > 12) box.append(el('div', {className:'az'}, ...CATS.filter(c => list.some(e => e.kind === c)).map(c => btn(c, () => document.getElementById('sec-' + CATS.indexOf(c))?.scrollIntoView({behavior:'smooth'}), ''))));
+    for (const c of CATS) {
+      const items = list.filter(e => e.kind === c);
+      if (!items.length) continue;
+      box.append(el('h3', {id:'sec-' + CATS.indexOf(c)}, el('span', {textContent:c}), el('span', {className:'mut', textContent:String(items.length)})));
+      for (const e of items) {
+        const row = el('div', {className:'it'}, el('span', {textContent:(overdue(e) ? '⚠️ ' : '') + e.name}), el('small', {className:'mut', textContent:e.unit || e.user || ''}));
+        let card = null;
+        row.onclick = () => { if (card) { card.remove(); card = null; row.classList.remove('open'); } else { card = entryCard(e); row.after(card); row.classList.add('open'); } };
+        box.append(row);
+      }
+    }
+    $('results').replaceChildren(box);
+  } else $('results').replaceChildren(...list.map(entryCard));
   if (!list.length) $('results').append(el('p', {className:'mut', textContent: entries.length ? 'Keine Treffer.' : 'Noch keine Einträge. Tippe auf „+ Neuer Eintrag“ oder frag den Assistenten.'}));
 }
 $('search').oninput = render;
+$('viewBtn').onclick = () => { view = view === 'index' ? 'cards' : 'index'; try { localStorage.setItem('ki-tresor-view', view); } catch {} render(); };
 
 /* ===== Editor ===== */
 for (const c of CATS) $('kind').append(el('option', {textContent:c}));
