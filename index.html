@@ -1,3 +1,626 @@
-<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="apple-mobile-web-app-capable" content="yes"><title>KI-Tresor</title><style>body{background:#101827;color:#fff;font:16px system-ui;max-width:640px;margin:auto;padding:20px}input,select,textarea,button{box-sizing:border-box;font:inherit;padding:12px;border-radius:10px;border:1px solid #52647a;margin:5px 0;width:100%;background:#202d40;color:white}button{background:#235cb2;cursor:pointer}article{background:#202d40;padding:15px;border-radius:12px;margin:10px 0}small{color:#bac9dc}[hidden]{display:none!important}.row{display:flex;gap:8px}.row>*{flex:1}label{display:block;margin-top:8px}</style></head><body><h1>KI-Tresor</h1><small>Version 1.0 · Lokaler Testbetrieb</small><section id="login"><p id="intro"></p><input id="pin" type="password" inputmode="numeric" maxlength="6" placeholder="6-stellige PIN"><button id="enter">Öffnen / Einrichten</button><button id="demo">Demo ohne Speicherung</button><p>Nur Beispieldaten verwenden: Eine sechsstellige PIN bietet keinen ausreichenden Schutz gegen Offline-Angriffe.</p></section><p id="status" role="status"></p><section id="vault" hidden><div class="row"><button id="lock">Sperren</button><button id="new">+ Eintrag</button></div><input id="search" placeholder="Suchen"><button id="voice">Sprachsuche (Browserdienst)</button><div id="cats"></div><p id="due"></p><div id="results"></div><label>Lokale Eintragsliste importieren (JSON)<input id="plainImport" type="file" accept=".json,application/json"></label><button id="export">Verschlüsselte Sicherung exportieren</button><label>Sicherung importieren<input id="import" type="file" accept=".json,application/json"></label></section><section id="editor" hidden><h2>Eintrag bearbeiten</h2><form id="form"><label>Bezeichnung<input id="name" required></label><label>Kategorie<select id="kind"></select></label><label>Benutzername / Kartennummer<input id="user"></label><label>Passwort / PIN<input id="secret" type="password" autocomplete="off"></label><label>Kostenstelle / Unit / Kennzeichen<input id="unit"></label><label>Notizen<textarea id="note"></textarea></label><label>Letzte Passwortänderung<input id="changed" type="date"></label><label>Erinnerung nach Tagen (0 = aus)<input id="days" type="number" min="0" max="3650" value="90"></label><button type="submit">Speichern</button><button type="button" id="cancel">Abbrechen</button></form></section><script>
-'use strict';const $=x=>document.getElementById(x), storage='ki-tresor-v1', cats=['Programme','Tankkarten','Kontakte','Kostenstellen','Schlüssel & Codes','Sonstiges'], fields=['name','kind','user','secret','unit','note','changed','days'];let key=null,salt=null,entries=[],demo=false,filter='Alle',editing=null,timer=null,busy=false;const enc=new TextEncoder(),dec=new TextDecoder(),b64=a=>btoa(String.fromCharCode(...new Uint8Array(a))),un64=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));function msg(s){$('status').textContent=s}function random(n){return crypto.getRandomValues(new Uint8Array(n))}async function derive(p,s){const base=await crypto.subtle.importKey('raw',enc.encode(p),'PBKDF2',false,['deriveKey']);return crypto.subtle.deriveKey({name:'PBKDF2',salt:s,iterations:600000,hash:'SHA-256'},base,{name:'AES-GCM',length:256},false,['encrypt','decrypt'])}async function save(){if(demo)return;const iv=random(12),data=await crypto.subtle.encrypt({name:'AES-GCM',iv},key,enc.encode(JSON.stringify(entries)));localStorage.setItem(storage,JSON.stringify({v:1,salt:b64(salt),iv:b64(iv),data:b64(data)}))}function intro(){$('intro').textContent=localStorage.getItem(storage)?'PIN eingeben':'Neue sechsstellige Test-PIN festlegen'}function touch(){clearTimeout(timer);if(key||demo)timer=setTimeout(lock,120000)}function lock(){clearTimeout(timer);key=null;salt=null;entries=[];demo=false;editing=null;$('form').reset();$('results').replaceChildren();$('search').value='';$('pin').value='';$('editor').hidden=true;$('vault').hidden=true;$('login').hidden=false;intro();msg('Gesperrt')}function open(){ $('login').hidden=true;$('vault').hidden=false;$('pin').value='';$('export').disabled=demo;$('import').disabled=demo;filter='Alle';render();touch()}$('enter').onclick=async()=>{if(busy)return;const p=$('pin').value;if(!/^\d{6}$/.test(p)){msg('Genau sechs Ziffern eingeben.');return}busy=true;$('enter').disabled=true;try{if(!crypto.subtle)throw Error('HTTPS erforderlich');const raw=localStorage.getItem(storage);if(raw){const r=JSON.parse(raw),s=un64(r.salt),k=await derive(p,s);const data=JSON.parse(dec.decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:un64(r.iv)},k,un64(r.data))));if(!Array.isArray(data))throw Error('Ungültig');entries=data;key=k;salt=s}else{salt=random(16);key=await derive(p,salt);entries=[];await save()}demo=false;msg('Tresor geöffnet');open()}catch(e){key=null;salt=null;entries=[];msg('Öffnen fehlgeschlagen: PIN oder Browser-Speicher prüfen.')}finally{busy=false;$('enter').disabled=false;$('pin').value=''}};$('demo').onclick=()=>{if(busy)return;demo=true;entries=[{id:'a',name:'Greenway Training',kind:'Programme',user:'Beispiel',note:'Testeintrag',days:90},{id:'b',name:'Tankkarte Muster',kind:'Tankkarten',unit:'Unit 123',days:0}];msg('Demo – Änderungen werden nicht gespeichert');open()};$('lock').onclick=lock;document.addEventListener('pointerdown',touch);document.addEventListener('keydown',touch);document.addEventListener('visibilitychange',()=>{if(document.hidden&&(key||demo))lock()});function button(t,fn){const b=document.createElement('button');b.textContent=t;b.onclick=fn;return b}function overdue(e){return Number(e.days)>0&&e.changed&&Date.now()-Date.parse(e.changed)>=Number(e.days)*86400000}function render(){const q=$('search').value.toLowerCase();$('cats').replaceChildren(...['Alle',...cats].map(c=>button((filter===c?'✓ ':'')+c+' ('+entries.filter(e=>c==='Alle'||e.kind===c).length+')',()=>{filter=c;render()})));$('due').textContent=entries.filter(overdue).length+' Passwortänderungen fällig';$('results').replaceChildren();for(const e of entries.filter(e=>(filter==='Alle'||e.kind===filter)&&[e.name,e.kind,e.user,e.unit,e.note].join(' ').toLowerCase().includes(q))){const a=document.createElement('article'),h=document.createElement('strong'),p=document.createElement('p');h.textContent=e.name;p.textContent=[e.kind,e.user,e.unit,e.note,overdue(e)?'Änderung fällig':''].filter(Boolean).join(' · ');a.append(h,p);if(e.secret){const s=document.createElement('p');s.textContent='••••••';a.append(s,button('Anzeigen / verbergen',()=>{s.textContent=s.textContent==='••••••'?e.secret:'••••••'}))}a.append(button('Bearbeiten',()=>edit(e)),button('Löschen',async()=>{if(!confirm('Eintrag löschen?'))return;const old=entries;entries=entries.filter(x=>x.id!==e.id);try{await save();render()}catch{entries=old;msg('Speichern fehlgeschlagen')}}));$('results').append(a)}}$('search').oninput=render;for(const c of cats){const o=document.createElement('option');o.textContent=c;$('kind').append(o)}function edit(e){editing=e?.id||null;for(const f of fields)$(f).value=e?.[f]??(f==='days'?90:f==='kind'?'Programme':'');$('vault').hidden=true;$('editor').hidden=false}function closeEdit(){$('form').reset();$('editor').hidden=true;$('vault').hidden=false;editing=null;render()}$('new').onclick=()=>edit();$('cancel').onclick=closeEdit;$('form').onsubmit=async ev=>{ev.preventDefault();const e={id:editing||crypto.randomUUID()};for(const f of fields)e[f]=$(f).value;const old=entries;entries=[...entries.filter(x=>x.id!==e.id),e];try{await save();closeEdit();msg('Gespeichert')}catch{entries=old;msg('Speichern fehlgeschlagen')}};$('voice').onclick=()=>{const R=window.SpeechRecognition||window.webkitSpeechRecognition;if(!R){msg('Sprachsuche nicht verfügbar. iPhone-Tastaturdiktat verwenden.');return}const r=new R();r.lang='de-DE';r.onresult=e=>{if($('vault').hidden)return;$('search').value=e.results[0][0].transcript;render()};r.onerror=()=>msg('Sprachsuche fehlgeschlagen');try{r.start()}catch{msg('Sprachsuche nicht verfügbar')}};$('export').onclick=()=>{if(demo||!key)return;const a=document.createElement('a'),u=URL.createObjectURL(new Blob([localStorage.getItem(storage)],{type:'application/json'}));a.href=u;a.download='tresor-backup.json';a.click();setTimeout(()=>URL.revokeObjectURL(u),1000)};$('import').onchange=async()=>{const f=$('import').files[0];if(!f||demo||!key)return;try{const r=JSON.parse(await f.text());if(r.v!==1||typeof r.data!=='string'||typeof r.iv!=='string'||typeof r.salt!=='string')throw Error();const p=prompt('PIN der Sicherung');if(!p||!/^\d{6}$/.test(p))return;const s=un64(r.salt),k=await derive(p,s),data=JSON.parse(dec.decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:un64(r.iv)},k,un64(r.data))));if(!Array.isArray(data)||!data.every(e=>e&&typeof e.id==='string'&&typeof e.name==='string'&&fields.every(f=>e[f]==null||typeof e[f]==='string'||typeof e[f]==='number')))throw Error();if(!key||!confirm('Aktuellen Tresor ersetzen?'))return;localStorage.setItem(storage,JSON.stringify(r));lock();msg('Sicherung importiert. Mit Sicherungs-PIN öffnen.')}catch{msg('Import fehlgeschlagen')}finally{$('import').value=''}};$('plainImport').onchange=async()=>{const f=$('plainImport').files[0];if(!f||(!key&&!demo))return;try{const data=JSON.parse(await f.text());if(!Array.isArray(data)||data.length>500||!data.every(e=>e&&typeof e.name==='string'&&fields.every(k=>e[k]==null||typeof e[k]==='string'||typeof e[k]==='number')))throw Error();if(!key&&!demo)return;const old=entries;entries=[...entries,...data.map(e=>Object.fromEntries([['id',crypto.randomUUID()],...fields.map(k=>[k,String(e[k]??(k==='days'?90:k==='kind'?'Sonstiges':''))])]))];try{await save();render();msg(data.length+' Einträge importiert')}catch{entries=old;throw Error()}}catch{msg('Import fehlgeschlagen')}finally{$('plainImport').value=''}};intro();
-</script></body></html>
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' https://generativelanguage.googleapis.com; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#0b1220">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="KI-Tresor">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<title>KI-Tresor</title>
+<style>
+:root{--bg:#0b1220;--card:#16213a;--card2:#1e2b48;--line:#2d3d5f;--txt:#f1f5f9;--mut:#94a3b8;--acc:#2563eb;--gold:#fbbf24;--red:#ef4444;--green:#22c55e}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--txt);font:16px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;-webkit-tap-highlight-color:transparent}
+body{padding:env(safe-area-inset-top) 0 calc(76px + env(safe-area-inset-bottom))}
+main{max-width:680px;margin:auto;padding:14px}
+h1{font-size:22px;margin:6px 0 2px;display:flex;align-items:center;gap:10px}
+h1 img{width:34px;height:34px;border-radius:9px}
+h2{font-size:18px;margin:18px 0 8px}
+small,.mut{color:var(--mut)}
+input,select,textarea,button{font:inherit;color:var(--txt);border-radius:12px;border:1px solid var(--line);background:var(--card2);padding:12px;width:100%;margin:5px 0}
+textarea{min-height:80px;resize:vertical}
+button{background:var(--acc);border:0;font-weight:600;cursor:pointer}
+button.sec{background:var(--card2);border:1px solid var(--line);font-weight:500}
+button.red{background:#7f1d1d}
+button.small{width:auto;padding:7px 11px;font-size:14px;margin:3px 4px 3px 0}
+button:disabled{opacity:.5}
+label{display:block;margin-top:10px;font-size:14px;color:var(--mut)}
+label.chk{display:flex;gap:10px;align-items:flex-start;color:var(--txt)}
+label.chk input{width:22px;height:22px;flex:none;margin:2px 0}
+[hidden]{display:none!important}
+.row{display:flex;gap:8px}.row>*{flex:1}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin:10px 0}
+.card strong{font-size:17px}
+.secret{font-family:ui-monospace,Menlo,monospace;word-break:break-all;background:#0f172a;padding:6px 9px;border-radius:8px;display:inline-block;margin:4px 0}
+.chips{display:flex;gap:6px;overflow-x:auto;padding:4px 0;scrollbar-width:none}
+.chips button{width:auto;white-space:nowrap;background:var(--card2);border:1px solid var(--line);font-weight:500;padding:7px 12px;font-size:14px}
+.chips button.on{background:var(--acc);border-color:var(--acc)}
+.badge{display:inline-block;font-size:12px;padding:2px 8px;border-radius:99px;background:#78350f;color:#fde68a;margin-left:6px}
+.banner{background:#422006;border:1px solid #a16207;border-radius:12px;padding:10px 12px;margin:10px 0}
+#status{min-height:1.4em;color:var(--gold);margin:6px 0}
+nav{position:fixed;left:0;right:0;bottom:0;background:#0f172acc;backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);border-top:1px solid var(--line);display:flex;padding:6px 6px calc(6px + env(safe-area-inset-bottom))}
+nav button{background:none;margin:0;padding:8px 4px;font-size:13px;font-weight:500;color:var(--mut);display:flex;flex-direction:column;align-items:center;gap:2px}
+nav button b{font-size:21px;line-height:1}
+nav button.on{color:var(--txt)}
+.chat{display:flex;flex-direction:column;gap:8px;margin-bottom:10px}
+.msg{max-width:88%;padding:10px 13px;border-radius:16px;white-space:pre-wrap;word-wrap:break-word}
+.msg.me{align-self:flex-end;background:var(--acc);border-bottom-right-radius:5px}
+.msg.bot{align-self:flex-start;background:var(--card);border:1px solid var(--line);border-bottom-left-radius:5px}
+.msg .card{background:var(--card2);margin:8px 0 0}
+.msg .src{display:block;font-size:12px;color:var(--mut);margin-top:6px}
+.composer{position:sticky;bottom:calc(70px + env(safe-area-inset-bottom));background:var(--bg);padding:6px 0;display:flex;gap:6px;align-items:center}
+.composer input{margin:0}
+.composer button{width:auto;margin:0;padding:12px 14px}
+.meter{height:6px;border-radius:9px;background:var(--line);overflow:hidden;margin-top:4px}
+.meter i{display:block;height:100%;width:0;transition:.2s}
+#shield{position:fixed;inset:0;background:var(--bg);z-index:50;display:flex;align-items:center;justify-content:center;font-size:60px}
+.suggest{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 12px}
+.suggest button{width:auto;font-size:13px;padding:6px 10px;background:var(--card2);border:1px solid var(--line);font-weight:500;margin:0}
+</style>
+</head>
+<body>
+<div id="shield" hidden>🔒</div>
+<main>
+  <h1><img src="icon-192.png" alt="">KI-Tresor</h1>
+  <small>Version 2.0 · Verschlüsselt auf deinem Gerät (AES-256)</small>
+  <p id="status" role="status"></p>
+
+  <!-- ANMELDUNG -->
+  <section id="login">
+    <div class="card">
+      <p id="intro" style="margin-top:0"></p>
+      <input id="pw" type="password" autocomplete="current-password" placeholder="Master-Passwort" enterkeyhint="go">
+      <input id="pw2" type="password" autocomplete="new-password" placeholder="Master-Passwort wiederholen" hidden>
+      <div class="meter" id="pwMeterBox" hidden><i id="pwMeter"></i></div>
+      <button id="enter">Öffnen</button>
+      <button id="demo" class="sec">Demo ansehen (ohne Speicherung)</button>
+      <small id="loginHint">Tipp: Ein Satz aus 4–5 Wörtern ist sicher und gut zu merken, z. B. „Kaffee-Rad-Mond-Tisch-42“.<br>Wenn du das Master-Passwort vergisst, kann niemand die Daten wiederherstellen.</small>
+    </div>
+    <div class="card" id="installCard" hidden>
+      <strong>📲 Als App installieren</strong>
+      <p class="mut" id="installText" style="margin-bottom:0"></p>
+      <button id="installBtn" hidden>Jetzt installieren</button>
+    </div>
+  </section>
+
+  <!-- TRESOR -->
+  <section id="vault" hidden>
+    <div id="pinBanner" class="banner" hidden>⚠️ Dein Tresor ist noch mit einer kurzen 6-stelligen PIN geschützt. Bitte unter <b>Einstellungen</b> ein längeres Master-Passwort festlegen.</div>
+    <div class="row"><button id="new">+ Neuer Eintrag</button><button id="lock" class="sec">🔒 Sperren</button></div>
+    <input id="search" type="search" placeholder="🔎 Suchen …">
+    <div class="chips" id="cats"></div>
+    <p id="due" class="mut"></p>
+    <div id="results"></div>
+  </section>
+
+  <!-- KI-ASSISTENT -->
+  <section id="assistant" hidden>
+    <h2>🤖 KI-Assistent</h2>
+    <small id="aiMode"></small>
+    <div class="suggest" id="suggest"></div>
+    <div class="chat" id="chat"></div>
+    <form class="composer" id="askForm">
+      <button type="button" id="mic" class="sec" title="Spracheingabe">🎤</button>
+      <input id="ask" placeholder="Frag mich etwas …" autocomplete="off" enterkeyhint="send">
+      <button type="submit">➤</button>
+    </form>
+  </section>
+
+  <!-- EINSTELLUNGEN -->
+  <section id="settings" hidden>
+    <h2>🔑 Master-Passwort ändern</h2>
+    <div class="card">
+      <input id="curPw" type="password" placeholder="Aktuelles Passwort / PIN" autocomplete="current-password">
+      <input id="newPw" type="password" placeholder="Neues Master-Passwort (mind. 10 Zeichen)" autocomplete="new-password">
+      <div class="meter"><i id="newMeter"></i></div>
+      <input id="newPw2" type="password" placeholder="Neues Passwort wiederholen" autocomplete="new-password">
+      <button id="changePw">Passwort ändern</button>
+    </div>
+
+    <h2>⏱️ Automatische Sperre</h2>
+    <div class="card">
+      <select id="lockMin">
+        <option value="1">nach 1 Minute ohne Bedienung</option>
+        <option value="2">nach 2 Minuten</option>
+        <option value="5">nach 5 Minuten</option>
+        <option value="10">nach 10 Minuten</option>
+      </select>
+      <small>Beim Wechsel in eine andere App wird der Inhalt sofort verdeckt und nach 30 Sekunden gesperrt.</small>
+    </div>
+
+    <h2>🤖 Online-KI (optional)</h2>
+    <div class="card">
+      <small>Der Assistent funktioniert auch ohne Internet. Mit einem kostenlosen Gemini-Schlüssel aus Google AI Studio beantwortet er zusätzlich allgemeine Fragen. <b>Passwörter, Benutzernamen und Notizen werden nie gesendet.</b> Der Schlüssel wird verschlüsselt im Tresor gespeichert.</small>
+      <input id="aiKey" type="password" placeholder="Gemini-API-Schlüssel (AIza…)" autocomplete="off">
+      <input id="aiModel" placeholder="Modell" value="gemini-2.5-flash">
+      <label class="chk"><input id="aiNames" type="checkbox"><span>Namen &amp; Kategorien der Einträge mitsenden, damit die KI Fragen zu deinem Tresor beantworten kann</span></label>
+      <div class="row"><button id="aiSave">Speichern</button><button id="aiTest" class="sec">Testen</button></div>
+    </div>
+
+    <h2>💾 Sicherung</h2>
+    <div class="card">
+      <button id="export">Verschlüsselte Sicherung herunterladen</button>
+      <label>Sicherung wiederherstellen<input id="import" type="file" accept=".json,application/json"></label>
+      <label>Einträge aus Liste übernehmen (unverschlüsseltes JSON)<input id="plainImport" type="file" accept=".json,application/json"></label>
+      <small>Eine Sicherung ist mit dem Master-Passwort verschlüsselt, das beim Erstellen galt.</small>
+    </div>
+
+    <h2>⚠️ Gefahrenzone</h2>
+    <div class="card">
+      <button id="wipe" class="red">Tresor auf diesem Gerät komplett löschen</button>
+    </div>
+  </section>
+
+  <!-- EDITOR -->
+  <section id="editor" hidden>
+    <h2 id="edTitle">Eintrag</h2>
+    <form id="form" class="card" autocomplete="off">
+      <label>Bezeichnung<input id="name" required></label>
+      <label>Kategorie<select id="kind"></select></label>
+      <label>Benutzername / Kartennummer<input id="user"></label>
+      <label>Passwort / PIN</label>
+      <div class="row" style="align-items:center"><input id="secret" type="password" autocomplete="off" style="flex:3"><button type="button" id="gen" class="sec" style="flex:1">🎲</button><button type="button" id="peek" class="sec" style="flex:1">👁️</button></div>
+      <div class="meter"><i id="secMeter"></i></div><small id="secInfo"></small>
+      <label>Kostenstelle / Unit / Kennzeichen<input id="unit"></label>
+      <label>Notizen<textarea id="note"></textarea></label>
+      <div class="row">
+        <label>Letzte Passwortänderung<input id="changed" type="date"></label>
+        <label>Erinnerung nach Tagen<input id="days" type="number" min="0" max="3650" value="90"></label>
+      </div>
+      <button type="submit">Speichern</button>
+      <button type="button" id="cancel" class="sec">Abbrechen</button>
+    </form>
+  </section>
+</main>
+
+<nav id="nav" hidden>
+  <button data-tab="vault" class="on"><b>🗄️</b>Tresor</button>
+  <button data-tab="assistant"><b>🤖</b>Assistent</button>
+  <button data-tab="settings"><b>⚙️</b>Einstellungen</button>
+</nav>
+
+<script>
+'use strict';
+/* ===== Grundlagen ===== */
+const $ = id => document.getElementById(id);
+const STORE = 'ki-tresor-v1';           // gleicher Speicherplatz wie Version 1 → alte Daten bleiben erhalten
+const ITER = 600000;
+const CATS = ['Programme','Tankkarten','Kontakte','Kostenstellen','Schlüssel & Codes','Sonstiges'];
+const FIELDS = ['name','kind','user','secret','unit','note','changed','days'];
+const DEFAULT_SETTINGS = {lockMin:2, aiKey:'', aiModel:'gemini-2.5-flash', aiNames:false};
+const enc = new TextEncoder(), dec = new TextDecoder();
+const b64 = a => { const u = new Uint8Array(a); let s = ''; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode(...u.subarray(i, i + 0x8000)); return btoa(s); };
+const un64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+const rnd = n => crypto.getRandomValues(new Uint8Array(n));
+
+let key = null, salt = null, entries = [], settings = {...DEFAULT_SETTINGS}, demo = false;
+let filter = 'Alle', editing = null, idleTimer = null, busy = false, hiddenAt = 0, failCount = 0, blockedUntil = 0;
+let aiHistory = [];
+
+function msg(s){ $('status').textContent = s; if (s) setTimeout(() => { if ($('status').textContent === s) $('status').textContent = ''; }, 5000); }
+function el(tag, props = {}, ...kids){ const e = document.createElement(tag); for (const [k, v] of Object.entries(props)) { if (k === 'on') for (const [ev, fn] of Object.entries(v)) e.addEventListener(ev, fn); else if (k in e) e[k] = v; else e.setAttribute(k, v); } e.append(...kids.filter(x => x != null && x !== false)); return e; }
+function btn(text, fn, cls = 'small sec'){ return el('button', {type:'button', className:cls, textContent:text, on:{click:fn}}); }
+
+/* ===== Krypto ===== */
+async function derive(pass, s, iter = ITER){
+  const base = await crypto.subtle.importKey('raw', enc.encode(pass), 'PBKDF2', false, ['deriveKey']);
+  return crypto.subtle.deriveKey({name:'PBKDF2', salt:s, iterations:iter, hash:'SHA-256'}, base, {name:'AES-GCM', length:256}, false, ['encrypt','decrypt']);
+}
+async function decryptRecord(r, pass){
+  const s = un64(r.salt), k = await derive(pass, s, r.iter || ITER);
+  const plain = JSON.parse(dec.decode(await crypto.subtle.decrypt({name:'AES-GCM', iv:un64(r.iv)}, k, un64(r.data))));
+  // Version 1 speicherte nur die Liste, Version 2 ein Objekt mit Einstellungen
+  const data = Array.isArray(plain) ? {entries:plain, settings:{}} : plain;
+  if (!data || !Array.isArray(data.entries)) throw Error('Ungültig');
+  return {key:k, salt:s, entries:data.entries, settings:{...DEFAULT_SETTINGS, ...(data.settings || {})}, legacyPin:/^\d{6}$/.test(pass)};
+}
+async function save(){
+  if (demo) return;
+  const iv = rnd(12);
+  const data = await crypto.subtle.encrypt({name:'AES-GCM', iv}, key, enc.encode(JSON.stringify({entries, settings})));
+  localStorage.setItem(STORE, JSON.stringify({v:2, iter:ITER, salt:b64(salt), iv:b64(iv), data:b64(data)}));
+}
+function validEntry(e){ return e && typeof e.name === 'string' && FIELDS.every(f => e[f] == null || typeof e[f] === 'string' || typeof e[f] === 'number'); }
+
+/* ===== Passwort-Stärke & Generator ===== */
+function strength(p){
+  if (!p) return 0;
+  let pool = 0; if (/[a-z]/.test(p)) pool += 26; if (/[A-Z]/.test(p)) pool += 26; if (/\d/.test(p)) pool += 10; if (/[^a-zA-Z0-9]/.test(p)) pool += 30;
+  let bits = p.length * Math.log2(pool || 1);
+  if (/^(.)\1+$/.test(p) || /^(0123|1234|2345|3456|4567|5678|6789|abcd|qwert|passw)/i.test(p)) bits /= 3;
+  return Math.round(bits);
+}
+function meter(elm, p){ const b = strength(p), pct = Math.min(100, b / 90 * 100); elm.style.width = pct + '%'; elm.style.background = b < 40 ? 'var(--red)' : b < 65 ? 'var(--gold)' : 'var(--green)'; return b; }
+function label(b){ return b === 0 ? '' : b < 40 ? 'Schwach' : b < 65 ? 'Mittel' : 'Stark'; }
+function generate(len = 18){
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!#$%&*+-=?@_';
+  const sets = [/[A-Z]/, /[a-z]/, /\d/, /[^a-zA-Z0-9]/];
+  for (;;) {
+    let out = ''; const buf = new Uint32Array(len); crypto.getRandomValues(buf);
+    for (const x of buf) out += chars[x % chars.length];
+    if (sets.every(r => r.test(out))) return out;
+  }
+}
+
+/* ===== Anmeldung ===== */
+function hasVault(){ return !!localStorage.getItem(STORE); }
+function intro(){
+  const exists = hasVault();
+  $('intro').textContent = exists ? 'Master-Passwort (oder alte PIN) eingeben' : 'Willkommen! Lege ein Master-Passwort fest (mindestens 10 Zeichen).';
+  $('pw2').hidden = exists; $('pwMeterBox').hidden = exists;
+  $('enter').textContent = exists ? 'Öffnen' : 'Tresor einrichten';
+  $('pw').autocomplete = exists ? 'current-password' : 'new-password';
+}
+$('pw').addEventListener('input', () => { if (!hasVault()) meter($('pwMeter'), $('pw').value); });
+$('pw').addEventListener('keydown', e => { if (e.key === 'Enter') $('enter').click(); });
+$('pw2').addEventListener('keydown', e => { if (e.key === 'Enter') $('enter').click(); });
+
+$('enter').onclick = async () => {
+  if (busy) return;
+  const p = $('pw').value;
+  if (Date.now() < blockedUntil) { msg('Zu viele Fehlversuche – bitte kurz warten.'); return; }
+  if (!crypto.subtle) { msg('Die App muss über HTTPS geöffnet werden.'); return; }
+  busy = true; $('enter').disabled = true; $('enter').textContent = 'Bitte warten …';
+  try {
+    const raw = localStorage.getItem(STORE);
+    if (raw) {
+      const r = await decryptRecord(JSON.parse(raw), p);
+      ({key, salt, entries, settings} = r);
+      $('pinBanner').hidden = !r.legacyPin;
+      failCount = 0;
+    } else {
+      if (p.length < 10) throw {user:'Bitte mindestens 10 Zeichen verwenden.'};
+      if (p !== $('pw2').value) throw {user:'Die beiden Passwörter stimmen nicht überein.'};
+      salt = rnd(16); key = await derive(p, salt); entries = []; settings = {...DEFAULT_SETTINGS};
+      await save();
+      $('pinBanner').hidden = true;
+    }
+    demo = false; showApp(); msg('Tresor geöffnet');
+  } catch (e) {
+    key = null; salt = null; entries = [];
+    if (e && e.user) msg(e.user);
+    else { failCount++; if (failCount >= 5) blockedUntil = Date.now() + 30000 * (failCount - 4); msg('Falsches Passwort.'); }
+  } finally {
+    busy = false; $('enter').disabled = false; $('pw').value = ''; $('pw2').value = ''; intro();
+  }
+};
+$('demo').onclick = () => {
+  demo = true; settings = {...DEFAULT_SETTINGS};
+  const old = new Date(Date.now() - 120 * 86400000).toISOString().slice(0, 10);
+  entries = [
+    {id:'a', name:'Greenway Training', kind:'Programme', user:'max.muster', secret:'Sommer2024', changed:old, days:'90', unit:'', note:'Schulungsportal'},
+    {id:'b', name:'Tankkarte Shell', kind:'Tankkarten', user:'7001 2345 6789', secret:'4711', unit:'Unit 123 · B-XY 123', note:'', changed:'', days:'0'},
+    {id:'c', name:'Werkstatt Müller', kind:'Kontakte', user:'030 123456', secret:'', unit:'', note:'Ansprechpartner Herr Müller', changed:'', days:'0'},
+    {id:'d', name:'Tor Halle 2', kind:'Schlüssel & Codes', user:'', secret:'4711', unit:'Halle 2', note:'', changed:'', days:'0'}
+  ];
+  $('pinBanner').hidden = true; showApp(); msg('Demo – Änderungen werden nicht gespeichert');
+};
+
+function showApp(){
+  $('login').hidden = true; $('nav').hidden = false; filter = 'Alle';
+  $('export').disabled = demo; $('import').disabled = demo; $('changePw').disabled = demo; $('wipe').disabled = demo;
+  loadSettingsForm(); tab('vault'); render(); resetChat(); touch();
+}
+function lock(){
+  clearTimeout(idleTimer);
+  key = null; salt = null; entries = []; settings = {...DEFAULT_SETTINGS}; demo = false; editing = null; aiHistory = [];
+  $('form').reset(); $('results').replaceChildren(); $('chat').replaceChildren(); $('search').value = '';
+  for (const id of ['curPw','newPw','newPw2','aiKey','ask']) $(id).value = '';
+  for (const s of ['vault','assistant','settings','editor']) $(s).hidden = true;
+  $('nav').hidden = true; $('login').hidden = false; $('shield').hidden = true;
+  intro(); msg('Gesperrt');
+}
+function touch(){ clearTimeout(idleTimer); if (key || demo) idleTimer = setTimeout(lock, (Number(settings.lockMin) || 2) * 60000); }
+$('lock').onclick = lock;
+document.addEventListener('pointerdown', touch);
+document.addEventListener('keydown', touch);
+// Beim App-Wechsel Inhalt sofort verdecken; erst nach 30 s sperren
+// (damit z. B. die Dateiauswahl auf dem iPhone den Import nicht abbricht)
+document.addEventListener('visibilitychange', () => {
+  if (!(key || demo)) return;
+  if (document.hidden) { hiddenAt = Date.now(); $('shield').hidden = false; }
+  else { if (Date.now() - hiddenAt > 30000) lock(); else { $('shield').hidden = true; touch(); } }
+});
+
+/* ===== Navigation ===== */
+function tab(name){
+  for (const s of ['vault','assistant','settings','editor']) $(s).hidden = s !== name;
+  for (const b of document.querySelectorAll('nav button')) b.classList.toggle('on', b.dataset.tab === name);
+  if (name === 'vault') render();
+  window.scrollTo(0, 0);
+}
+for (const b of document.querySelectorAll('nav button')) b.onclick = () => { editing = null; tab(b.dataset.tab); };
+
+/* ===== Einträge ===== */
+function overdue(e){ return Number(e.days) > 0 && e.changed && Date.now() - Date.parse(e.changed) >= Number(e.days) * 86400000; }
+async function copy(text, what){
+  try {
+    await navigator.clipboard.writeText(text);
+    msg(what + ' kopiert – wird in 30 s aus der Zwischenablage gelöscht');
+    setTimeout(() => navigator.clipboard.writeText('').catch(() => {}), 30000);
+  } catch { msg('Kopieren nicht möglich'); }
+}
+function entryCard(e){
+  const meta = [e.kind, e.unit].filter(Boolean).join(' · ');
+  const c = el('div', {className:'card'}, el('strong', {textContent:e.name}), overdue(e) ? el('span', {className:'badge', textContent:'Änderung fällig'}) : null, el('div', {className:'mut', textContent:meta}));
+  if (e.user) c.append(el('div', {}, el('span', {className:'mut', textContent:'Benutzer: '}), document.createTextNode(e.user), ' ', btn('📋', () => copy(e.user, 'Benutzername'))));
+  if (e.secret) {
+    const s = el('span', {className:'secret', textContent:'••••••••'});
+    c.append(el('div', {}, s, ' ', btn('👁️', () => { s.textContent = s.textContent === '••••••••' ? e.secret : '••••••••'; }), btn('📋', () => copy(e.secret, 'Passwort'))));
+  }
+  if (e.note) c.append(el('div', {className:'mut', textContent:e.note, style:'white-space:pre-wrap;margin-top:4px'}));
+  c.append(el('div', {style:'margin-top:6px'}, btn('✏️ Bearbeiten', () => edit(e)), btn('🗑️ Löschen', () => remove(e))));
+  return c;
+}
+async function remove(e){
+  if (!confirm('„' + e.name + '“ löschen?')) return;
+  const old = entries; entries = entries.filter(x => x.id !== e.id);
+  try { await save(); render(); msg('Gelöscht'); } catch { entries = old; msg('Speichern fehlgeschlagen'); }
+}
+function render(){
+  const q = $('search').value.toLowerCase().trim();
+  $('cats').replaceChildren(...['Alle', ...CATS].map(c => {
+    const n = entries.filter(e => c === 'Alle' || e.kind === c).length;
+    const b = btn(c + ' ' + n, () => { filter = c; render(); }, filter === c ? 'on' : '');
+    return b;
+  }));
+  const due = entries.filter(overdue).length;
+  $('due').textContent = entries.length + (entries.length === 1 ? ' Eintrag' : ' Einträge') + (due ? ' · ⚠️ ' + due + ' Passwortänderung' + (due > 1 ? 'en' : '') + ' fällig' : '');
+  const list = entries
+    .filter(e => (filter === 'Alle' || e.kind === filter) && [e.name, e.kind, e.user, e.unit, e.note].join(' ').toLowerCase().includes(q))
+    .sort((a, b) => a.name.localeCompare(b.name, 'de'));
+  $('results').replaceChildren(...list.map(entryCard));
+  if (!list.length) $('results').append(el('p', {className:'mut', textContent: entries.length ? 'Keine Treffer.' : 'Noch keine Einträge. Tippe auf „+ Neuer Eintrag“ oder frag den Assistenten.'}));
+}
+$('search').oninput = render;
+
+/* ===== Editor ===== */
+for (const c of CATS) $('kind').append(el('option', {textContent:c}));
+let secretBefore = '', changedBefore = '';
+function edit(e, preset = {}){
+  editing = e?.id || null;
+  const src = {...(e || {}), ...preset};
+  for (const f of FIELDS) $(f).value = src[f] ?? (f === 'days' ? 90 : f === 'kind' ? 'Programme' : '');
+  secretBefore = $('secret').value; changedBefore = $('changed').value; $('secret').type = 'password';
+  $('edTitle').textContent = e ? 'Eintrag bearbeiten' : 'Neuer Eintrag';
+  updateSecInfo(); tab('editor');
+  for (const b of document.querySelectorAll('nav button')) b.classList.remove('on');
+}
+function updateSecInfo(){ const b = meter($('secMeter'), $('secret').value); $('secInfo').textContent = label(b); }
+$('secret').oninput = updateSecInfo;
+$('gen').onclick = () => { $('secret').value = generate(); $('secret').type = 'text'; updateSecInfo(); };
+$('peek').onclick = () => { $('secret').type = $('secret').type === 'password' ? 'text' : 'password'; };
+$('new').onclick = () => edit();
+$('cancel').onclick = () => { $('form').reset(); editing = null; tab('vault'); };
+$('form').onsubmit = async ev => {
+  ev.preventDefault();
+  const e = {id: editing || crypto.randomUUID()};
+  for (const f of FIELDS) e[f] = $(f).value.trim();
+  // Passwort geändert und Datum nicht von Hand angepasst → heutiges Datum eintragen
+  if (e.secret && e.secret !== secretBefore && e.changed === changedBefore) e.changed = new Date().toISOString().slice(0, 10);
+  const old = entries; entries = [...entries.filter(x => x.id !== e.id), e];
+  try { await save(); $('form').reset(); editing = null; tab('vault'); msg('Gespeichert'); }
+  catch { entries = old; msg('Speichern fehlgeschlagen'); }
+};
+
+/* ===== KI-Assistent ===== */
+const SUGGEST = ['Welche Passwörter sind fällig?', 'Sicherheits-Check', 'Erstelle ein Passwort', 'Wie viele Einträge habe ich?', 'Neuer Eintrag Tankkarte Aral', 'Hilfe'];
+function resetChat(){
+  $('chat').replaceChildren(); aiHistory = [];
+  $('suggest').replaceChildren(...SUGGEST.map(s => btn(s, () => ask(s))));
+  updateAiMode();
+  bot('Hallo! Ich bin dein Tresor-Assistent. Ich finde Einträge, prüfe deine Passwörter, erzeuge neue und lege Einträge für dich an. Schreib einfach, was du brauchst – oder tippe auf 🎤.');
+}
+function updateAiMode(){ $('aiMode').textContent = settings.aiKey ? '🌐 Offline-Assistent + Online-KI (Gemini) aktiv' : '📴 Offline-Assistent – funktioniert ohne Internet. Online-KI unter Einstellungen zuschaltbar.'; }
+function bubble(cls, text, ...extra){ const m = el('div', {className:'msg ' + cls}, text || '', ...extra); $('chat').append(m); m.scrollIntoView({behavior:'smooth', block:'end'}); return m; }
+const bot = (t, ...x) => bubble('bot', t, ...x);
+
+const STOP = new Set('der die das den dem des ein eine einen einem einer und oder für fuer von vom zu zum zur mit mein meine meinen meiner mir mich ich du wo was wie ist sind hab habe hast hat gib zeig zeige zeigt such suche finde find bitte mal noch auch im in an auf aus bei passwort passwörter kennwort pin code nummer login daten zugang zugangsdaten welche welcher welches brauch brauche benötige the'.split(' '));
+function words(t){ return t.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(w => w.length > 1 && !STOP.has(w)); }
+function guessKind(t){
+  t = t.toLowerCase();
+  if (/tank|aral|shell|esso|dkv|uta|total|jet\b|avia/.test(t)) return 'Tankkarten';
+  if (/kostenstelle|kst/.test(t)) return 'Kostenstellen';
+  if (/kontakt|telefon|tel\.|handy|nummer von|firma|werkstatt|herr|frau/.test(t)) return 'Kontakte';
+  if (/schlüssel|schluessel|tor\b|tür|tuer|alarm|safe|schloss|code/.test(t)) return 'Schlüssel & Codes';
+  if (/programm|software|portal|app\b|login|konto|account|webseite|website|mail/.test(t)) return 'Programme';
+  return 'Sonstiges';
+}
+function audit(){
+  const withPw = entries.filter(e => e.secret);
+  const weak = withPw.filter(e => strength(e.secret) < 40 && !/^\d{4,6}$/.test(e.secret));
+  const counts = {}; for (const e of withPw) counts[e.secret] = (counts[e.secret] || 0) + 1;
+  const reused = withPw.filter(e => counts[e.secret] > 1);
+  const due = entries.filter(overdue);
+  const lines = ['🛡️ Sicherheits-Check (' + withPw.length + ' mit Passwort):',
+    weak.length ? '• Schwach: ' + weak.map(e => e.name).join(', ') : '• Keine schwachen Passwörter 👍',
+    reused.length ? '• Mehrfach verwendet: ' + reused.map(e => e.name).join(', ') : '• Kein Passwort doppelt 👍',
+    due.length ? '• Änderung fällig: ' + due.map(e => e.name).join(', ') : '• Keine Änderung fällig 👍'];
+  if (!demo && $('pinBanner').hidden === false) lines.push('• Dein Tresor nutzt noch eine 6-stellige PIN – bitte Master-Passwort ändern!');
+  if (weak.length || reused.length) lines.push('\nTipp: Öffne den Eintrag und tippe auf 🎲, um ein starkes Passwort zu erzeugen.');
+  return lines.join('\n');
+}
+function localAnswer(q){
+  const t = q.toLowerCase().trim();
+  if (/^(hilfe|help|\?|was kannst du|befehle)/.test(t))
+    return {text:'Das kann ich:\n• Einträge finden: „Wo ist die Tankkarte von Unit 123?“\n• „Welche Passwörter sind fällig?“\n• „Sicherheits-Check“ – schwache & doppelte Passwörter\n• „Erstelle ein Passwort mit 24 Zeichen“\n• „Neuer Eintrag Tor Halle 3“ – öffnet das Formular vorausgefüllt\n• „Wie viele Einträge habe ich?“\n' + (settings.aiKey ? '• Alles andere beantwortet die Online-KI.' : '• Mit Gemini-Schlüssel (Einstellungen) beantworte ich auch allgemeine Fragen.')};
+  if (/(generier|erstell|erzeug|mach|neu(es)?|vorschlag|zufäll|zufall|sicheres?).{0,25}(passwort|kennwort)|(passwort|kennwort).{0,15}(generier|erstell|erzeug|vorschlag)/.test(t) && !/eintrag/.test(t)) {
+    const n = Math.min(64, Math.max(8, Number((t.match(/\d+/) || [18])[0])));
+    const pw = generate(n);
+    return {text:'Hier ist ein starkes Passwort mit ' + n + ' Zeichen:', extra:[el('div', {}, el('span', {className:'secret', textContent:pw}), ' ', btn('📋 Kopieren', () => copy(pw, 'Passwort')))], secret:true};
+  }
+  if (/fällig|faellig|abgelaufen|erneuer|ändern muss|wechseln muss|zu alt/.test(t)) {
+    const due = entries.filter(overdue);
+    return due.length ? {text:due.length + ' Passwort' + (due.length > 1 ? 'änderungen sind' : 'änderung ist') + ' fällig:', cards:due} : {text:'Aktuell ist keine Passwortänderung fällig. 👍'};
+  }
+  if (/sicherheit|check|prüf|pruef|schwach|unsicher|doppelt|mehrfach|wiederverw/.test(t)) return {text:audit()};
+  if (/wie ?viele|anzahl|übersicht|uebersicht|statistik/.test(t)) {
+    const lines = CATS.map(c => [c, entries.filter(e => e.kind === c).length]).filter(x => x[1]).map(([c, n]) => '• ' + c + ': ' + n);
+    return {text:'Du hast ' + entries.length + (entries.length === 1 ? ' Eintrag' : ' Einträge') + (lines.length ? ':\n' + lines.join('\n') : '.')};
+  }
+  const mNew = t.match(/^(?:neuer?n? eintrag|eintrag (?:anlegen|erstellen)|leg(?:e)?(?: bitte)?(?: einen?)?(?: neuen?)?(?: eintrag)?|speicher(?:e)?|füge?)(?:\s+(?:für|fuer|an|:))?(?:\s+(.*))?$/i);
+  if (mNew) {
+    const rest = mNew[1] || '', name = q.trim().slice(q.trim().length - rest.length).replace(/\s+(an|hinzu|ab)$/i, '').trim();
+    const kind = guessKind(q);
+    return {text:'Ich öffne das Formular für „' + (name || 'Neuer Eintrag') + '“ (Kategorie: ' + kind + ').', action:() => edit(null, {name, kind})};
+  }
+  const ws = words(t);
+  if (ws.length) {
+    const scored = entries.map(e => {
+      const hay = [e.name, e.kind, e.user, e.unit, e.note].join(' ').toLowerCase();
+      let s = 0; for (const w of ws) { if (hay.includes(w)) s += 2; else if (w.length > 4 && hay.includes(w.slice(0, -1))) s += 1; }
+      if (ws.some(w => e.name.toLowerCase().includes(w))) s += 1;
+      return [s, e];
+    }).filter(x => x[0] > 0).sort((a, b) => b[0] - a[0]);
+    if (scored.length) {
+      const best = scored[0][0], hits = scored.filter(x => x[0] >= Math.max(1, best - 1)).map(x => x[1]).slice(0, 6);
+      return {text:hits.length === 1 ? 'Gefunden:' : hits.length + ' Treffer:', cards:hits};
+    }
+  }
+  return null;
+}
+async function askAI(q){
+  let context = '';
+  if (settings.aiNames) context = '\nEinträge im Tresor (nur Name | Kategorie | Status):\n' + entries.map(e => '- ' + e.name + ' | ' + e.kind + (overdue(e) ? ' | Passwortänderung fällig' : '')).join('\n');
+  const sys = 'Du bist der freundliche Assistent der App „KI-Tresor“, eines lokalen, verschlüsselten Passwort-Tresors (AES-256, Master-Passwort, Kategorien: ' + CATS.join(', ') + '). Antworte kurz, klar und auf Deutsch. Hilf bei Fragen zur App, zu Passwortsicherheit, IT-Sicherheit und allgemeinen Fragen. Du siehst niemals Passwörter oder Benutzernamen und sollst auch nicht danach fragen. Für das Anzeigen eines Passworts verweise auf den Tresor-Reiter.' + context;
+  aiHistory.push({role:'user', parts:[{text:q}]});
+  aiHistory = aiHistory.slice(-10);
+  const ctrl = new AbortController(); const to = setTimeout(() => ctrl.abort(), 30000);
+  try {
+    const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(settings.aiModel || 'gemini-2.5-flash') + ':generateContent', {
+      method:'POST', signal:ctrl.signal, referrerPolicy:'no-referrer',
+      headers:{'Content-Type':'application/json', 'x-goog-api-key':settings.aiKey},
+      body:JSON.stringify({systemInstruction:{parts:[{text:sys}]}, contents:aiHistory, generationConfig:{maxOutputTokens:800}})
+    });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw Error(j.error?.message || ('Fehler ' + r.status));
+    const text = (j.candidates?.[0]?.content?.parts || []).map(p => p.text || '').join('').trim() || '(keine Antwort)';
+    aiHistory.push({role:'model', parts:[{text}]});
+    return text;
+  } catch (e) { aiHistory.pop(); throw e; } finally { clearTimeout(to); }
+}
+async function ask(q){
+  q = q.trim(); if (!q) return;
+  if (!(key || demo)) return;
+  bubble('me', q); $('ask').value = '';
+  const a = localAnswer(q);
+  if (a) {
+    const m = bot(a.text, ...(a.extra || []));
+    for (const e of a.cards || []) m.append(entryCard(e));
+    if (a.action) setTimeout(a.action, 700);
+    return;
+  }
+  if (!settings.aiKey) { bot('Dazu habe ich nichts im Tresor gefunden. Für allgemeine Fragen kannst du unter ⚙️ Einstellungen einen kostenlosen Gemini-Schlüssel eintragen. Tippe „Hilfe“, um zu sehen, was ich offline kann.'); return; }
+  const wait = bot('… denke nach');
+  try { const t = await askAI(q); wait.replaceChildren(t, el('span', {className:'src', textContent:'🌐 Antwort der Online-KI (Gemini)'})); }
+  catch (e) { wait.textContent = 'Die Online-KI ist gerade nicht erreichbar: ' + (e.name === 'AbortError' ? 'Zeitüberschreitung' : e.message); }
+}
+$('askForm').onsubmit = ev => { ev.preventDefault(); ask($('ask').value); };
+$('mic').onclick = () => {
+  const R = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!R) { msg('Spracheingabe nicht verfügbar – nutze das 🎤 der Tastatur.'); $('ask').focus(); return; }
+  const r = new R(); r.lang = 'de-DE'; r.interimResults = false;
+  $('mic').textContent = '⏺️';
+  r.onresult = e => { if (!(key || demo)) return; ask(e.results[0][0].transcript); };
+  r.onerror = () => msg('Spracheingabe fehlgeschlagen');
+  r.onend = () => { $('mic').textContent = '🎤'; };
+  try { r.start(); } catch { $('mic').textContent = '🎤'; msg('Spracheingabe nicht verfügbar'); }
+};
+
+/* ===== Einstellungen ===== */
+function loadSettingsForm(){
+  $('lockMin').value = String(settings.lockMin || 2);
+  $('aiKey').value = settings.aiKey || ''; $('aiModel').value = settings.aiModel || 'gemini-2.5-flash'; $('aiNames').checked = !!settings.aiNames;
+}
+$('lockMin').onchange = async () => { settings.lockMin = Number($('lockMin').value); try { await save(); touch(); msg('Gespeichert'); } catch { msg('Speichern fehlgeschlagen'); } };
+$('aiSave').onclick = async () => {
+  settings.aiKey = $('aiKey').value.trim(); settings.aiModel = $('aiModel').value.trim() || 'gemini-2.5-flash'; settings.aiNames = $('aiNames').checked;
+  try { await save(); updateAiMode(); msg(settings.aiKey ? 'Online-KI gespeichert' : 'Online-KI ausgeschaltet'); } catch { msg('Speichern fehlgeschlagen'); }
+};
+$('aiTest').onclick = async () => {
+  const prev = {...settings};
+  settings.aiKey = $('aiKey').value.trim(); settings.aiModel = $('aiModel').value.trim() || 'gemini-2.5-flash';
+  if (!settings.aiKey) { msg('Bitte zuerst einen Schlüssel eintragen'); settings = prev; return; }
+  $('aiTest').disabled = true; $('aiTest').textContent = 'Teste …';
+  const hist = aiHistory; aiHistory = [];
+  try { await askAI('Antworte nur mit: OK'); msg('✅ Verbindung zur Online-KI funktioniert'); }
+  catch (e) { msg('❌ ' + e.message); }
+  finally { aiHistory = hist; settings = prev; $('aiTest').disabled = false; $('aiTest').textContent = 'Testen'; }
+};
+$('newPw').oninput = () => meter($('newMeter'), $('newPw').value);
+$('changePw').onclick = async () => {
+  if (demo) return;
+  const cur = $('curPw').value, n1 = $('newPw').value, n2 = $('newPw2').value;
+  if (n1.length < 10) { msg('Neues Passwort: mindestens 10 Zeichen'); return; }
+  if (n1 !== n2) { msg('Die neuen Passwörter stimmen nicht überein'); return; }
+  $('changePw').disabled = true; $('changePw').textContent = 'Bitte warten …';
+  try {
+    await decryptRecord(JSON.parse(localStorage.getItem(STORE)), cur);   // aktuelles Passwort prüfen
+    salt = rnd(16); key = await derive(n1, salt); await save();
+    $('pinBanner').hidden = true; msg('✅ Master-Passwort geändert');
+    for (const id of ['curPw','newPw','newPw2']) $(id).value = '';
+    meter($('newMeter'), '');
+  } catch { msg('Aktuelles Passwort ist falsch'); }
+  finally { $('changePw').disabled = false; $('changePw').textContent = 'Passwort ändern'; }
+};
+$('export').onclick = () => {
+  if (demo || !key) return;
+  const a = el('a', {href:URL.createObjectURL(new Blob([localStorage.getItem(STORE)], {type:'application/json'})), download:'tresor-sicherung-' + new Date().toISOString().slice(0, 10) + '.json'});
+  document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  msg('Sicherung erstellt');
+};
+$('import').onchange = async () => {
+  const f = $('import').files[0]; if (!f || demo || !key) return;
+  try {
+    const r = JSON.parse(await f.text());
+    if (![1, 2].includes(r.v) || typeof r.data !== 'string' || typeof r.iv !== 'string' || typeof r.salt !== 'string') throw Error();
+    const p = prompt('Master-Passwort (oder PIN) der Sicherung'); if (!p) return;
+    const d = await decryptRecord(r, p);
+    if (!d.entries.every(e => validEntry(e) && typeof e.id === 'string')) throw Error();
+    if (!key || !confirm('Aktuellen Tresor durch die Sicherung (' + d.entries.length + ' Einträge) ersetzen?')) return;
+    localStorage.setItem(STORE, JSON.stringify(r)); lock(); msg('Sicherung wiederhergestellt – mit dem Passwort der Sicherung öffnen.');
+  } catch { msg('Wiederherstellen fehlgeschlagen (Datei oder Passwort falsch)'); }
+  finally { $('import').value = ''; }
+};
+$('plainImport').onchange = async () => {
+  const f = $('plainImport').files[0]; if (!f || (!key && !demo)) return;
+  try {
+    const data = JSON.parse(await f.text());
+    if (!Array.isArray(data) || data.length > 2000 || !data.every(validEntry)) throw Error();
+    const old = entries;
+    entries = [...entries, ...data.map(e => Object.fromEntries([['id', crypto.randomUUID()], ...FIELDS.map(k => [k, String(e[k] ?? (k === 'days' ? 90 : k === 'kind' ? 'Sonstiges' : ''))])]))];
+    try { await save(); render(); msg(data.length + ' Einträge übernommen. Tipp: Die JSON-Datei jetzt vom Gerät löschen.'); } catch { entries = old; throw Error(); }
+  } catch { msg('Übernehmen fehlgeschlagen'); }
+  finally { $('plainImport').value = ''; }
+};
+$('wipe').onclick = () => {
+  if (demo) return;
+  if (!confirm('Wirklich ALLE Einträge auf diesem Gerät löschen? Das kann nicht rückgängig gemacht werden.')) return;
+  if (prompt('Zur Bestätigung LÖSCHEN eintippen') !== 'LÖSCHEN') return;
+  localStorage.removeItem(STORE); lock(); msg('Tresor gelöscht');
+};
+
+/* ===== Installation / Offline ===== */
+let installEvt = null;
+const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
+if (!standalone) {
+  const ios = /iphone|ipad|ipod/i.test(navigator.userAgent);
+  $('installText').textContent = ios ? 'Safari: unten auf „Teilen“ (□↑) tippen → „Zum Home-Bildschirm“.' : 'Im Browser-Menü (⋮) „App installieren“ bzw. „Zum Startbildschirm hinzufügen“ wählen.';
+  $('installCard').hidden = false;
+}
+addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvt = e; $('installBtn').hidden = false; });
+$('installBtn').onclick = async () => { if (!installEvt) return; installEvt.prompt(); await installEvt.userChoice; installEvt = null; $('installBtn').hidden = true; };
+if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+
+intro();
+</script>
+</body>
+</html>
