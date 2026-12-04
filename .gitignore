@@ -1,0 +1,3 @@
+tresor-import.json
+*.json
+!manifest.webmanifest
