@@ -178,7 +178,7 @@ button.rec,#talk:active{background:linear-gradient(135deg,#dc2626,#f43f5e)!impor
 <div id="shield" hidden>🔒</div>
 <div id="ptr" aria-hidden="true"><span>↻</span></div>
 <main>
-  <header class="top"><img src="icon-192.png" alt=""><div><h1>KI-Tresor</h1><small id="appVer">Version 3.2 · AES-256 auf deinem Gerät</small></div></header>
+  <header class="top"><img src="icon-192.png" alt=""><div><h1>KI-Tresor</h1><small id="appVer">Version 3.3 · AES-256 auf deinem Gerät</small></div></header>
   <p id="status" role="status"></p>
 
   <!-- ANMELDUNG -->
@@ -1176,7 +1176,7 @@ async function geminiCall(sys, contents){
       }
       const m = String(lastErr.message);
       // Modell fehlt / kein Zugriff für dieses Projekt / kein freies Kontingent → nächstes Modell
-      const tryNext = lastErr.status === 404 || ((lastErr.status === 401 || lastErr.status === 403) && !/api key not valid/i.test(m)) || /not found|not supported|limit: ?0|free.?tier|access_token_type_unsupported/i.test(m);
+      const tryNext = lastErr.status === 404 || lastErr.status >= 500 || /high demand|overloaded|unavailable|try again later/i.test(m) || ((lastErr.status === 401 || lastErr.status === 403) && !/api key not valid/i.test(m)) || /not found|not supported|limit: ?0|free.?tier|access_token_type_unsupported/i.test(m);
       if (!tryNext) throw lastErr;
     }
   }
@@ -1264,6 +1264,7 @@ function aiError(e){
   if (/access_token_type_unsupported|unauthenticated|invalid authentication/i.test(m)) return 'Google lehnt den Schlüssel für alle Modelle ab. Bitte in AI Studio einen neuen Schlüssel erstellen, komplett kopieren und einfügen.';
   if (/api key not valid|api_key_invalid|invalid api key|permission_denied|unregistered callers/i.test(m)) return 'Der Schlüssel ist ungültig. Bitte in AI Studio nochmal komplett kopieren (ohne Leerzeichen) und einfügen.';
   if (/not found|is not supported|unknown model|404/i.test(m)) return 'Das Modell gibt es so nicht. Trag im Feld „Modell“ gemini-3.5-flash ein.';
+  if (e && e.status >= 500 || /high demand|overloaded|unavailable/i.test(m)) return 'Google ist gerade bei allen Modellen überlastet. Bitte in ein paar Minuten nochmal versuchen – dein Schlüssel ist in Ordnung.';
   if (/quota|resource_exhausted|429|rate/i.test(m)) return 'Limit erreicht (kostenloser Tarif). Bitte etwas warten und später nochmal.';
   if (/location|country|region|not available/i.test(m)) return 'Der kostenlose Tarif ist hier nicht verfügbar – in AI Studio müsste ein Zahlungskonto hinterlegt werden.';
   return 'Unbekannter Fehler.';
