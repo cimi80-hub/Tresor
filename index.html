@@ -145,6 +145,14 @@ button.rec,#talk:active{background:linear-gradient(135deg,#dc2626,#f43f5e)!impor
 .vf .vc{color:var(--green);font-weight:800}
 .vhint{text-align:center;color:var(--gold);min-height:1.3em;margin:6px 0}
 #vTimer{background:var(--grad)}
+.vf{position:relative}
+.vf.act{border-color:var(--acc);box-shadow:0 0 0 2px #6366f166;animation:actpulse 1.6s ease-in-out infinite}
+@keyframes actpulse{50%{box-shadow:0 0 0 5px #6366f122}}
+.vf .vx{width:auto;margin:0;padding:6px 10px;font-size:13px;background:#7f1d1d55;border:1px solid #ef444466;box-shadow:none;border-radius:10px}
+.vex{margin-top:10px}
+.vex summary{cursor:pointer;font-weight:600}
+.vhint{font-size:15px;font-weight:600;color:var(--txt);background:#6366f11f;border-radius:12px;padding:8px 10px;min-height:2.4em;margin:8px 0}
+#vText{min-height:44px;font-size:15px;color:var(--mut)}
 .empty{text-align:center;padding:30px 10px}
 .empty div{font-size:48px;animation:pop .5s ease both}
 </style>
@@ -152,7 +160,7 @@ button.rec,#talk:active{background:linear-gradient(135deg,#dc2626,#f43f5e)!impor
 <body>
 <div id="shield" hidden>🔒</div>
 <main>
-  <header class="top"><img src="icon-192.png" alt=""><div><h1>KI-Tresor</h1><small>Version 2.6 · AES-256 auf deinem Gerät</small></div></header>
+  <header class="top"><img src="icon-192.png" alt=""><div><h1>KI-Tresor</h1><small>Version 2.7 · AES-256 auf deinem Gerät</small></div></header>
   <p id="status" role="status"></p>
 
   <!-- ANMELDUNG -->
@@ -296,12 +304,17 @@ button.rec,#talk:active{background:linear-gradient(135deg,#dc2626,#f43f5e)!impor
     <div id="vMain">
       <div class="orbwrap"><div class="orb" id="vOrb">🎤</div></div>
       <p id="vState" class="vstate"></p>
-      <div class="vex">Sag z. B.: <b>„Laptop – Benutzer max2000 – Passwort fünf mal die neun“</b><br><small>Zahlen &amp; Zeichen: „fünf mal die neun“ = 99999 · „groß A“ = A · „Ausrufezeichen“ = ! · „Punkt“ = . · „at“ = @<br>„mein Name“, „meine Adresse“ … setze ich aus 👤 Mein Profil ein</small></div>
-      <textarea id="vText" rows="2" placeholder="Hier erscheint, was ich verstehe …" autocomplete="off" autocapitalize="off" spellcheck="false"></textarea>
       <div id="vFields" class="vfields"></div>
-      <div class="meter"><i id="vTimer"></i></div>
       <p id="vHint" class="vhint"></p>
-      <div class="row"><button id="vAgain" type="button" class="sec">🔄 Neu</button><button id="vStop" type="button" class="sec" hidden>✋ Stopp</button><button id="vSave" type="button">✅ Speichern</button></div>
+      <textarea id="vText" rows="1" placeholder="Hier erscheint, was ich höre …" autocomplete="off" autocapitalize="off" spellcheck="false"></textarea>
+      <details class="vex"><summary>💡 So geht's</summary>
+        <b>Schritt für Schritt:</b> Name sagen → <b>„okay“</b> → Benutzer → <b>„okay“</b> → Passwort → <b>„okay“</b> = gespeichert ✅<br>
+        <b>Falsch verstanden?</b> Einfach nochmal sagen – oder <b>„löschen“</b>. Bestimmtes Feld: <b>„Benutzername löschen“</b>, <b>„Passwort korrigieren“</b>, <b>„Name löschen“</b>, dann neu sagen.<br>
+        <b>Weitere Befehle:</b> „überspringen“ · „alles löschen“ · „speichern“ · „abbrechen“<br>
+        <b>Alles auf einmal:</b> „Laptop Benutzer max2000 Passwort fünf mal die neun“<br>
+        <small>Zahlen &amp; Zeichen: „fünf mal die neun“ = 99999 · „groß A“ = A · „Ausrufezeichen“ = ! · „Punkt“ = . · „at“ = @ · „mein Name“/„meine Adresse“ kommen aus 👤 Mein Profil</small>
+      </details>
+      <div class="row"><button id="vAgain" type="button" class="sec">🧹 Alles neu</button><button id="vSave" type="button">✅ Speichern</button></div>
     </div>
     <div id="vDone" hidden>
       <h2 id="vDoneTitle" style="justify-content:center"></h2>
@@ -877,21 +890,94 @@ async function voiceSave(p){
 }
 
 /* ===== Sprach-Bildschirm =====
-   Hört durchgehend zu (startet sich selbst neu), zeigt live, was verstanden wurde,
-   und speichert automatisch, sobald Name + Benutzer/Passwort da sind und du kurz still bist. */
-const V = {rec:null, final:'', on:false, saved:false, kb:false, reveal:false, silence:null, auto:null, autoAt:0};
+   Hört durchgehend zu (startet nach Pausen selbst neu) und füllt Feld für Feld:
+   Name → „okay“ → Benutzer → „okay“ → Passwort → „okay“ = speichern.
+   Korrektur per Stimme: einfach nochmal sagen, „löschen“, „Benutzername löschen“, „alles löschen“ … */
+const ORDER = ['name', 'user', 'secret'];
+const FLD = {name:/^(name|namen|bezeichnung|titel|eintragsname)$/, user:KEYW.user, secret:KEYW.secret, unit:KEYW.unit, note:KEYW.note, kind:KEYW.kind};
+const FLBL = {name:'den Namen', user:'den Benutzernamen', secret:'das Passwort', unit:'Kennzeichen / Unit', note:'die Notiz', kind:'die Kategorie'};
+const FNAME = {name:'Name', user:'Benutzer', secret:'Passwort', unit:'Kennzeichen', note:'Notiz', kind:'Kategorie'};
 const VF = [['name','🏷️','Name'], ['kind','📂','Kategorie'], ['user','👤','Benutzer / Nummer'], ['secret','🔒','Passwort / PIN'], ['unit','🚗','Kennzeichen / Unit'], ['note','📝','Notiz']];
-function vParse(){ return parseSave($('vText').value, true) || {name:'', kind:'Sonstiges', user:'', secret:'', unit:'', note:''}; }
-function vReady(p){ return !!p.name && !!(p.user || p.secret); }
+const V = {rec:null, on:false, saved:false, kb:false, reveal:false, f:null, active:'name', kindSet:false, kbTimer:null, msg:''};
+const vEmpty = () => ({name:'', kind:'Sonstiges', user:'', secret:'', unit:'', note:''});
+const vComplete = () => !!V.f.name && !!(V.f.user || V.f.secret);
+function nextMissing(after){ for (const f of ORDER.slice(ORDER.indexOf(after) + 1)) if (!V.f[f]) return f; return null; }
+function fieldOf(w){ w = clean(w); return Object.keys(FLD).find(f => FLD[f].test(w)) || null; }
 function vState(text, cls = ''){ $('vState').textContent = text; $('vOrb').className = 'orb ' + cls; }
+function vSay(text){ V.msg = text; vRender(); }
+function vShow(f){ const v = V.f[f]; return f === 'secret' && !V.reveal ? '•'.repeat(Math.min(12, v.length)) : v; }
+function setVal(f, text){
+  let toks = personalize(text).split(/\s+/).filter(Boolean);
+  while (toks.length && /^(ist|lautet|lauten|heißt|heisst|wäre|waere|soll|sein|=|:|-|bitte)$/.test(clean(toks[0]))) toks.shift();
+  while (toks.length && /^(bitte|danke)$/.test(clean(toks[toks.length - 1]))) toks.pop();
+  if (!toks.length) return false;
+  const plain = toks.join(' ').replace(/[.,;:!?]+$/, '');
+  if (f === 'name') { V.f.name = plain[0].toUpperCase() + plain.slice(1); if (!V.kindSet) V.f.kind = guessKind(V.f.name); }
+  else if (f === 'kind') { const k = plain.toLowerCase(), hit = CATS.find(c => c.toLowerCase().startsWith(k.slice(0, 4)) || k.includes(c.toLowerCase().split(' ')[0].slice(0, 5))); if (!hit) return false; V.f.kind = hit; V.kindSet = true; }
+  else if (f === 'user') { const sp = spoken(toks, false); V.f.user = V.f.kind === 'Kontakte' || profileValues().some(v => sp.includes(v)) ? sp : spoken(toks, true); }
+  else if (f === 'secret') V.f.secret = spoken(toks, true);
+  else if (f === 'unit') V.f.unit = spoken(toks, false);
+  else V.f.note = plain;
+  return true;
+}
+function vClear(f){ if (f === 'kind') { V.kindSet = false; V.f.kind = V.f.name ? guessKind(V.f.name) : 'Sonstiges'; } else V.f[f] = ''; }
+function vHandle(raw){
+  if (!V.on || V.saved) return;
+  const n = raw.toLowerCase().replace(/[.,!?;:„“"]/g, ' ').replace(/\b(benutzer|nutzer) name\b/g, '$1name').replace(/\bpass wort\b/g, 'passwort').replace(/\s+/g, ' ').trim();
+  if (!n) return;
+  $('vText').value = raw.trim();
+  // --- Befehle ---
+  if (/^(alles (löschen|neu|weg|zurück)|von vorne|nochmal von vorne|neu anfangen|alles nochmal)$/.test(n)) { V.f = vEmpty(); V.kindSet = false; V.active = 'name'; return vSay('🧹 Alles gelöscht – sag den Namen.'); }
+  if (/^(abbrechen|schließen|schliessen|beenden|tschüss)$/.test(n)) return closeVoice();
+  if (/^(speichern|abspeichern|sichern|fertig|speicher|jetzt speichern|speicher das)$/.test(n)) return vSave();
+  if (/^(zeig|zeige) (das )?passwort$/.test(n)) { V.reveal = true; return vSay('👁️ Passwort sichtbar'); }
+  const DEL = '(?:löschen|lösche|entfernen|entferne|weg|falsch|korrigieren|korrigiere|ändern|ändere|nochmal|neu|wiederholen)';
+  const m = n.match(new RegExp('^(?:bitte )?' + DEL + ' (?:bitte )?(?:den |die |das |der |dem |mein(?:en|e)? )?(\\S+)$')) || n.match(new RegExp('^(?:den |die |das |der )?(\\S+) (?:bitte )?' + DEL + '(?: bitte)?$'));
+  const mf = m && fieldOf(m[1]);
+  if (mf) { vClear(mf); V.active = mf; return vSay('🗑️ ' + FNAME[mf] + ' gelöscht – sag jetzt ' + FLBL[mf] + '.'); }
+  if (/^(löschen|lösche|lösch das|falsch|nein|nochmal|noch mal|korrigieren|weg|stimmt nicht|das ist falsch|das stimmt nicht|zurück|rückgängig)$/.test(n)) {
+    const f = V.active || 'name'; vClear(f);
+    return vSay('🗑️ ' + FNAME[f] + ' gelöscht – sag es nochmal.');
+  }
+  if (/^(ok|okay|o k|okey|passt|richtig|stimmt|genau|ja|jawohl|jap|weiter|gut|super|perfekt|nächstes|nächste|überspringen|kein|keins|keine|keinen|ohne|nichts|gibt es nicht|gibt's nicht)( danke)?$/.test(n)) {
+    const nx = nextMissing(ORDER.includes(V.active) ? V.active : 'name');
+    if (nx) { V.active = nx; return vSay('👉 Jetzt ' + FLBL[nx] + ' – oder „okay“ zum Überspringen.'); }
+    if (vComplete()) return vSave();
+    V.active = !V.f.name ? 'name' : 'user';
+    return vSay('Mir fehlt noch ' + (!V.f.name ? 'der Name.' : 'Benutzer oder Passwort.'));
+  }
+  // --- Inhalt: in Abschnitte nach Stichwörtern aufteilen ---
+  let body = raw.trim().replace(/^(?:hey\s+|ok\s+)?(?:bitte\s+)?(?:speicher(?:e|n)?|merk(?:e)?(?:\s+dir)?|notier(?:e)?|neuer?n?\s+eintrag|leg(?:e)?\s+(?:einen\s+)?(?:neuen\s+)?(?:eintrag\s+)?an)\s+(?:bitte\s+)?/i, '');
+  const trig = body !== raw.trim();
+  body = body.replace(/\b(Benutzer|Nutzer) [Nn]ame\b/g, '$1name').replace(/\b[Pp]ass [Ww]ort\b/g, 'Passwort');
+  const toks = body.split(/\s+/).filter(Boolean), segs = [];
+  const hasKey = toks.some(t => fieldOf(t));
+  let cur = trig ? 'name' : !hasKey ? (V.active || 'name') : V.f.name ? (V.active || 'name') : 'name';
+  let buf = [];
+  for (const t of toks) {
+    const f = fieldOf(t);
+    if (f && !segs.some(s => s[0] === f)) { if (buf.length) segs.push([cur, buf]); cur = f; buf = []; }
+    else buf.push(t);
+  }
+  if (buf.length) segs.push([cur, buf]);
+  const done = [];
+  for (const [f, b] of segs) if (setVal(f, b.join(' '))) done.push(f);
+  if (!done.length) return vSay('Das habe ich nicht verstanden – sag es bitte nochmal.');
+  if (done.length === 1 && !trig) {
+    const f = done[0]; V.active = f;
+    return vSay('„' + (f === 'kind' ? V.f.kind : vShow(f)) + '“ richtig? Sag „okay“ – oder sag es nochmal.');
+  }
+  V.active = ORDER.find(f => !V.f[f]) || done[done.length - 1];
+  vSay(vComplete() ? 'Alles da ✓ – sag „okay“ zum Speichern oder korrigiere ein Feld.' : '👉 Jetzt ' + FLBL[V.active] + ' – oder „okay“ zum Überspringen.');
+}
 function openVoice(){
   if (!(key || demo)) return;
-  Object.assign(V, {final:'', on:true, saved:false, kb:false, reveal:false});
+  Object.assign(V, {on:true, saved:false, kb:false, reveal:false, f:vEmpty(), active:'name', kindSet:false, msg:'Sag den Namen des Eintrags – z. B. „Laptop“.'});
   $('vText').value = ''; $('vDone').hidden = true; $('vMain').hidden = false; $('voice').hidden = false;
   vRender(); vListen();
 }
 function closeVoice(){
-  V.on = false; clearTimeout(V.silence); vCancelAuto();
+  V.on = false; clearTimeout(V.kbTimer);
   const r = V.rec; V.rec = null; try { r && r.abort(); } catch {}
   $('voice').hidden = true; $('vText').value = ''; $('vDoneCard').replaceChildren();
 }
@@ -901,16 +987,15 @@ function vListen(){
   const r = new R(); V.rec = r;
   r.lang = 'de-DE'; r.continuous = true; r.interimResults = true; r.maxAlternatives = 1;
   vState('Einen Moment …', 'wait');
-  r.onstart = () => { if (V.rec === r) vState('Ich höre zu – sprich ganz normal', 'live'); };
+  r.onstart = () => { if (V.rec === r) vState('Ich höre zu', 'live'); };
   r.onresult = ev => {
     if (V.rec !== r) return;
     let interim = '';
     for (let i = ev.resultIndex; i < ev.results.length; i++) {
       const t = ev.results[i][0].transcript;
-      if (ev.results[i].isFinal) V.final = (V.final + ' ' + t).replace(/\s+/g, ' ').trim(); else interim += t;
+      if (ev.results[i].isFinal) { touch(); vHandle(t); } else interim += t;
     }
-    $('vText').value = (V.final + ' ' + interim).trim();
-    touch(); vRender(true);
+    if (interim) $('vText').value = '… ' + interim.trim();
   };
   r.onerror = ev => {
     if (V.rec !== r) return;
@@ -925,42 +1010,26 @@ function vKeyboard(reason){
   vState('⌨️ ' + reason + ' Tippe ins Feld unten und dann auf das 🎤 deiner Tastatur.', 'kb');
   try { $('vText').focus(); } catch {}
 }
-function vRender(spoke = false){
-  const p = vParse(), ready = vReady(p);
-  $('vFields').replaceChildren(...VF.filter(([f]) => f !== 'unit' && f !== 'note' || p[f]).map(([f, icon, lbl]) => {
-    let v = f === 'kind' ? (p.name ? catOf(p.kind).i + ' ' + p.kind : '') : p[f];
-    const has = !!v;
-    if (f === 'secret' && has && !V.reveal) v = '•'.repeat(Math.min(12, v.length)) + '  👁️';
-    const row = el('div', {className:'vf' + (has ? ' ok' : '')}, el('span', {className:'vi', textContent:icon}),
-      el('div', {}, el('small', {textContent:lbl}), el('b', {textContent:has ? v : '– noch nicht gesagt'})), el('span', {className:'vc', textContent:has ? '✓' : ''}));
-    if (f === 'secret' && has) row.onclick = () => { V.reveal = !V.reveal; vRender(); };
+function vRender(){
+  const f0 = V.f;
+  $('vFields').replaceChildren(...VF.filter(([f]) => (f !== 'unit' && f !== 'note') || f0[f] || V.active === f).map(([f, icon, lbl]) => {
+    const has = f === 'kind' ? !!f0.name || V.kindSet : !!f0[f];
+    const val = f === 'kind' ? catOf(f0.kind).i + ' ' + f0.kind : has ? vShow(f) + (f === 'secret' ? '  👁️' : '') : (V.active === f ? '🎤 sag es jetzt …' : '– noch leer');
+    const x = el('button', {type:'button', className:'vx', textContent:'✕', title:FNAME[f] + ' löschen'});
+    x.onclick = ev => { ev.stopPropagation(); vClear(f); V.active = f; vSay('🗑️ ' + FNAME[f] + ' gelöscht – sag jetzt ' + FLBL[f] + '.'); };
+    const row = el('div', {className:'vf' + (has ? ' ok' : '') + (V.active === f ? ' act' : '')}, el('span', {className:'vi', textContent:icon}),
+      el('div', {}, el('small', {textContent:lbl}), el('b', {textContent:val})), has && f !== 'kind' ? x : el('span', {className:'vc', textContent:has ? '✓' : ''}));
+    row.onclick = () => { if (f === 'secret' && has) V.reveal = !V.reveal; V.active = f; vSay(has ? FNAME[f] + ' ausgewählt – sag es neu oder „okay“.' : 'Sag jetzt ' + FLBL[f] + '.'); };
     return row;
   }));
-  $('vSave').disabled = !p.name;
-  const missing = [!p.name && 'Name', !(p.user || p.secret) && 'Benutzer oder Passwort'].filter(Boolean);
-  $('vHint').textContent = !$('vText').value ? '' : ready ? (V.kb ? 'Alles da – tippe auf „Speichern“.' : 'Alles da ✓') : 'Es fehlt noch: ' + missing.join(' und ') + ' – sprich einfach weiter.';
-  if (spoke) {
-    vCancelAuto(); clearTimeout(V.silence);
-    if (!V.kb) V.silence = setTimeout(() => { if (V.on && !V.saved && vReady(vParse())) vStartAuto(); }, 1800);
-  }
-}
-function vStartAuto(){
-  const ms = 2200; V.autoAt = Date.now() + ms;
-  vState('Gleich wird gespeichert … (✋ Stopp zum Abbrechen)', 'save');
-  $('vStop').hidden = false; $('vTimer').style.transition = 'none'; $('vTimer').style.width = '100%';
-  requestAnimationFrame(() => { $('vTimer').style.transition = 'width ' + ms + 'ms linear'; $('vTimer').style.width = '0%'; });
-  V.auto = setTimeout(vSave, ms);
-}
-function vCancelAuto(){
-  if (V.auto) { clearTimeout(V.auto); V.auto = null; if (V.on && !V.saved && !V.kb && V.rec) vState('Ich höre zu – sprich ganz normal', 'live'); }
-  $('vStop').hidden = true; $('vTimer').style.transition = 'none'; $('vTimer').style.width = '0%';
+  $('vHint').textContent = V.msg;
+  $('vSave').disabled = !f0.name;
 }
 async function vSave(){
-  vCancelAuto(); clearTimeout(V.silence);
-  const p = vParse();
-  if (!p.name) { vState('Mir fehlt noch der Name des Eintrags.', 'kb'); return; }
+  const p = {...V.f, kindExplicit:V.kindSet};
+  if (!p.name) { V.active = 'name'; return vSay('Mir fehlt noch der Name des Eintrags.'); }
   V.saved = true; const r = V.rec; V.rec = null; try { r && r.abort(); } catch {}
-  let res; try { res = await storeEntry(p); } catch { V.saved = false; vState('❌ Speichern fehlgeschlagen', 'kb'); return; }
+  let res; try { res = await storeEntry(p); } catch { V.saved = false; vSay('❌ Speichern fehlgeschlagen'); return; }
   const {e, prev} = res;
   $('vMain').hidden = true; $('vDone').hidden = false;
   $('vDoneTitle').textContent = (prev ? '🔄 Aktualisiert: ' : '✅ Gespeichert: ') + e.name;
@@ -969,10 +1038,11 @@ async function vSave(){
   say((prev ? 'Aktualisiert: ' : 'Gespeichert: ') + e.name);
   if (navigator.vibrate) navigator.vibrate(60);
 }
-$('vText').addEventListener('input', () => { V.final = $('vText').value; vRender(true); });
+// Tastatur-Diktat: nach kurzer Pause (oder Enter) wird der Text verarbeitet
+$('vText').addEventListener('input', () => { if (!V.kb) return; clearTimeout(V.kbTimer); V.kbTimer = setTimeout(() => { const t = $('vText').value; if (t.trim()) { vHandle(t); $('vText').value = ''; } }, 1500); });
+$('vText').addEventListener('keydown', ev => { if (ev.key === 'Enter') { ev.preventDefault(); clearTimeout(V.kbTimer); const t = $('vText').value; if (t.trim()) { vHandle(t); if (V.kb) $('vText').value = ''; } } });
 $('vSave').onclick = vSave;
-$('vStop').onclick = () => { vCancelAuto(); vState('Angehalten – sprich weiter oder tippe auf „Speichern“.', 'kb'); clearTimeout(V.silence); };
-$('vAgain').onclick = () => { V.final = ''; $('vText').value = ''; vCancelAuto(); vRender(); if (!V.rec && !V.kb) vListen(); };
+$('vAgain').onclick = () => vHandle('alles löschen');
 $('vClose').onclick = closeVoice;
 $('vFinish').onclick = () => { closeVoice(); tab('vault'); };
 $('vNext').onclick = () => { closeVoice(); openVoice(); };
