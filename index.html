@@ -164,6 +164,12 @@ button.rec,#talk:active{background:linear-gradient(135deg,#dc2626,#f43f5e)!impor
 .seg{display:flex;gap:6px;margin:4px 0 6px}
 .seg button{margin:0;background:var(--card2);border:1px solid var(--line);box-shadow:none;font-weight:600}
 .seg button.on{background:var(--grad);border-color:transparent;box-shadow:0 6px 18px -8px #6366f1aa}
+.airesult{margin-top:8px;padding:10px 12px;border-radius:12px;border:1px solid var(--line);background:var(--card2)}
+.airesult b{display:block}
+.airesult small{display:block;margin-top:4px;color:var(--mut);word-break:break-word}
+.airesult.ok{border-color:#22c55e88;background:#22c55e18}
+.airesult.err{border-color:#ef444488;background:#ef444418}
+.airesult.wait{border-color:#6366f188;background:#6366f118}
 .empty{text-align:center;padding:30px 10px}
 .empty div{font-size:48px;animation:pop .5s ease both}
 </style>
@@ -172,7 +178,7 @@ button.rec,#talk:active{background:linear-gradient(135deg,#dc2626,#f43f5e)!impor
 <div id="shield" hidden>🔒</div>
 <div id="ptr" aria-hidden="true"><span>↻</span></div>
 <main>
-  <header class="top"><img src="icon-192.png" alt=""><div><h1>KI-Tresor</h1><small id="appVer">Version 2.9 · AES-256 auf deinem Gerät</small></div></header>
+  <header class="top"><img src="icon-192.png" alt=""><div><h1>KI-Tresor</h1><small id="appVer">Version 3.0 · AES-256 auf deinem Gerät</small></div></header>
   <p id="status" role="status"></p>
 
   <!-- ANMELDUNG -->
@@ -278,7 +284,8 @@ button.rec,#talk:active{background:linear-gradient(135deg,#dc2626,#f43f5e)!impor
       <input id="aiKey" type="password" placeholder="Gemini-API-Schlüssel (AIza…)" autocomplete="off">
       <input id="aiModel" placeholder="Modell" value="gemini-2.5-flash">
       <label class="chk"><input id="aiNames" type="checkbox"><span>Namen &amp; Kategorien der Einträge mitsenden, damit die KI Fragen zu deinem Tresor beantworten kann</span></label>
-      <div class="row"><button id="aiSave">Speichern</button><button id="aiTest" class="sec">Testen</button></div>
+      <div class="row"><button id="aiSave">Speichern &amp; testen</button><button id="aiTest" class="sec">Nur testen</button></div>
+      <div id="aiResult" class="airesult" hidden></div>
     </div>
 
     <h2>💾 Sicherung</h2>
@@ -1130,11 +1137,11 @@ async function askAI(q){
     const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(settings.aiModel || 'gemini-2.5-flash') + ':generateContent', {
       method:'POST', signal:ctrl.signal, referrerPolicy:'no-referrer',
       headers:{'Content-Type':'application/json', 'x-goog-api-key':settings.aiKey},
-      body:JSON.stringify({systemInstruction:{parts:[{text:sys}]}, contents:aiHistory, generationConfig:{maxOutputTokens:800}})
+      body:JSON.stringify({systemInstruction:{parts:[{text:sys}]}, contents:aiHistory, generationConfig:{maxOutputTokens:2048}})
     });
     const j = await r.json().catch(() => ({}));
     if (!r.ok) throw Error(j.error?.message || ('Fehler ' + r.status));
-    const text = (j.candidates?.[0]?.content?.parts || []).map(p => p.text || '').join('').trim() || '(keine Antwort)';
+    const text = (j.candidates?.[0]?.content?.parts || []).filter(p => !p.thought).map(p => p.text || '').join('').trim() || (j.promptFeedback?.blockReason ? '(Antwort von Google blockiert)' : '(keine Antwort – bitte nochmal fragen)');
     aiHistory.push({role:'model', parts:[{text}]});
     return text;
   } catch (e) { aiHistory.pop(); throw e; } finally { clearTimeout(to); }
@@ -1188,6 +1195,7 @@ $('talk').onclick = openVoice;
 
 /* ===== Einstellungen ===== */
 function loadSettingsForm(){
+  $('aiResult').hidden = true;
   $('pwTitle').textContent = noPw ? '🔑 Master-Passwort festlegen' : '🔑 Master-Passwort ändern';
   $('pwInfo').hidden = !noPw; $('curPw').hidden = noPw; $('rmPwCard').hidden = noPw || demo;
   $('changePw').textContent = noPw ? 'Passwort festlegen' : 'Passwort ändern';
@@ -1201,20 +1209,41 @@ $('pfSave').onclick = async () => {
   try { await save(); msg('✅ Profil gespeichert'); } catch { settings.profile = before; msg('Speichern fehlgeschlagen'); }
 };
 $('lockMin').onchange = async () => { settings.lockMin = Number($('lockMin').value); try { await save(); touch(); msg('Gespeichert'); } catch { msg('Speichern fehlgeschlagen'); } };
-$('aiSave').onclick = async () => {
-  settings.aiKey = $('aiKey').value.trim(); settings.aiModel = $('aiModel').value.trim() || 'gemini-2.5-flash'; settings.aiNames = $('aiNames').checked;
-  try { await save(); updateAiMode(); msg(settings.aiKey ? 'Online-KI gespeichert' : 'Online-KI ausgeschaltet'); } catch { msg('Speichern fehlgeschlagen'); }
-};
-$('aiTest').onclick = async () => {
+function aiError(e){
+  const m = String(e && (e.message || e) || '');
+  if (e && e.name === 'AbortError') return 'Zeitüberschreitung – Google hat nicht rechtzeitig geantwortet. Bitte nochmal versuchen.';
+  if (/failed to fetch|load failed|networkerror|network/i.test(m)) return 'Keine Verbindung zu Google – bitte Internet prüfen.';
+  if (/api key not valid|api_key_invalid|invalid api key|permission_denied|unregistered callers/i.test(m)) return 'Der Schlüssel ist ungültig. Bitte in AI Studio nochmal komplett kopieren (ohne Leerzeichen) und einfügen.';
+  if (/not found|is not supported|unknown model|404/i.test(m)) return 'Das Modell gibt es so nicht. Trag im Feld „Modell“ gemini-2.5-flash ein.';
+  if (/quota|resource_exhausted|429|rate/i.test(m)) return 'Limit erreicht (kostenloser Tarif). Bitte etwas warten und später nochmal.';
+  if (/location|country|region|not available/i.test(m)) return 'Der kostenlose Tarif ist hier nicht verfügbar – in AI Studio müsste ein Zahlungskonto hinterlegt werden.';
+  return 'Unbekannter Fehler.';
+}
+function aiShow(kind, text, detail){
+  const box = $('aiResult'); box.hidden = false; box.className = 'airesult ' + kind;
+  box.replaceChildren(el('b', {textContent:text}), detail ? el('small', {textContent:detail}) : null);
+}
+async function testAI(){
   const prev = {...settings};
   settings.aiKey = $('aiKey').value.trim(); settings.aiModel = $('aiModel').value.trim() || 'gemini-2.5-flash';
-  if (!settings.aiKey) { msg('Bitte zuerst einen Schlüssel eintragen'); settings = prev; return; }
-  $('aiTest').disabled = true; $('aiTest').textContent = 'Teste …';
+  if (!settings.aiKey) { settings = prev; aiShow('err', '❌ Kein Schlüssel eingetragen.'); return; }
+  $('aiTest').disabled = $('aiSave').disabled = true;
+  aiShow('wait', '⏳ Teste die Verbindung zu Gemini …');
   const hist = aiHistory; aiHistory = [];
-  try { await askAI('Antworte nur mit: OK'); msg('✅ Verbindung zur Online-KI funktioniert'); }
-  catch (e) { msg('❌ ' + e.message); }
-  finally { aiHistory = hist; settings = prev; $('aiTest').disabled = false; $('aiTest').textContent = 'Testen'; }
+  try {
+    const t = await askAI('Begrüße mich in einem kurzen Satz auf Deutsch.');
+    aiShow('ok', '✅ Online-KI funktioniert!', 'Antwort von Gemini: „' + t.slice(0, 160) + '“');
+  } catch (e) { aiShow('err', '❌ ' + aiError(e), 'Meldung von Google: ' + (e.name === 'AbortError' ? 'Timeout' : e.message)); }
+  finally { aiHistory = hist; settings = prev; $('aiTest').disabled = $('aiSave').disabled = false; }
+}
+$('aiSave').onclick = async () => {
+  settings.aiKey = $('aiKey').value.trim(); settings.aiModel = $('aiModel').value.trim() || 'gemini-2.5-flash'; settings.aiNames = $('aiNames').checked;
+  try { await save(); updateAiMode(); } catch { aiShow('err', '❌ Speichern fehlgeschlagen'); return; }
+  if (!settings.aiKey) { aiShow('ok', 'Online-KI ausgeschaltet – der Assistent arbeitet nur offline.'); return; }
+  await testAI();
+  if (!$('aiResult').classList.contains('err')) $('aiResult').firstChild.textContent = '✅ Gespeichert – Online-KI funktioniert!';
 };
+$('aiTest').onclick = testAI;
 $('newPw').oninput = () => meter($('newMeter'), $('newPw').value);
 $('changePw').onclick = async () => {
   if (demo) return;
