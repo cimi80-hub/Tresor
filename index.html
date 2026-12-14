@@ -117,6 +117,7 @@ nav button.on b{transform:translateY(-2px) scale(1.12)}
 .ecard .head{display:flex;align-items:center;gap:11px;margin-bottom:6px}
 .ecard .head .t{flex:1;min-width:0}
 .ecard .line{display:flex;align-items:center;flex-wrap:wrap;gap:4px;margin:3px 0}
+button.rec,#talk:active{background:linear-gradient(135deg,#dc2626,#f43f5e)!important;animation:glow 1.2s ease-in-out infinite}
 .empty{text-align:center;padding:30px 10px}
 .empty div{font-size:48px;animation:pop .5s ease both}
 </style>
@@ -124,7 +125,7 @@ nav button.on b{transform:translateY(-2px) scale(1.12)}
 <body>
 <div id="shield" hidden>🔒</div>
 <main>
-  <header class="top"><img src="icon-192.png" alt=""><div><h1>KI-Tresor</h1><small>Version 2.3 · AES-256 auf deinem Gerät</small></div></header>
+  <header class="top"><img src="icon-192.png" alt=""><div><h1>KI-Tresor</h1><small>Version 2.4 · AES-256 auf deinem Gerät</small></div></header>
   <p id="status" role="status"></p>
 
   <!-- ANMELDUNG -->
@@ -151,7 +152,7 @@ nav button.on b{transform:translateY(-2px) scale(1.12)}
     <div id="pinBanner" class="banner" hidden>⚠️ Dein Tresor ist noch mit einer kurzen 6-stelligen PIN geschützt. Bitte unter <b>Einstellungen</b> ein längeres Master-Passwort festlegen.</div>
     <div class="hello" id="hello"></div>
     <div class="stats" id="stats"></div>
-    <div class="row"><button id="new">＋ Neuer Eintrag</button><button id="lock" class="sec" style="flex:.6">🔒 Sperren</button></div>
+    <div class="row"><button id="new">＋ Neuer Eintrag</button><button id="talk" class="sec" style="flex:.55">🎤 Sprechen</button><button id="lock" class="sec" style="flex:.45">🔒</button></div>
     <input id="search" type="search" placeholder="🔎 Name, Benutzer, Unit, Notiz …">
     <div class="chips" id="cats"></div>
     <div class="tools">
@@ -572,10 +573,10 @@ $('form').onsubmit = async ev => {
 };
 
 /* ===== KI-Assistent ===== */
-const SUGGEST = ['Welche Passwörter sind fällig?', 'Sicherheits-Check', 'Erstelle ein Passwort', 'Wie viele Einträge habe ich?', 'Neuer Eintrag Tankkarte Aral', 'Hilfe'];
+const SUGGEST = ['Welche Passwörter sind fällig?', 'Sicherheits-Check', 'Erstelle ein Passwort', 'Wie viele Einträge habe ich?', 'Neuer Eintrag Tankkarte Aral', '🎤 Per Sprache speichern', 'Hilfe'];
 function resetChat(){
   $('chat').replaceChildren(); aiHistory = [];
-  $('suggest').replaceChildren(...SUGGEST.map(s => btn(s, () => ask(s))));
+  $('suggest').replaceChildren(...SUGGEST.map(s => btn(s, () => s.startsWith('🎤') ? startVoice() : ask(s))));
   updateAiMode();
   bot('Hallo! Ich bin dein Tresor-Assistent. Ich finde Einträge, prüfe deine Passwörter, erzeuge neue und lege Einträge für dich an. Schreib einfach, was du brauchst – oder tippe auf 🎤.');
 }
@@ -591,7 +592,7 @@ function guessKind(t){
   if (/kostenstelle|kst/.test(t)) return 'Kostenstellen';
   if (/kontakt|telefon|tel\.|handy|nummer von|firma|werkstatt|herr|frau/.test(t)) return 'Kontakte';
   if (/schlüssel|schluessel|tor\b|tür|tuer|alarm|safe|schloss|code/.test(t)) return 'Schlüssel & Codes';
-  if (/programm|software|portal|app\b|login|konto|account|webseite|website|mail/.test(t)) return 'Programme';
+  if (/programm|software|portal|app\b|login|konto|account|webseite|website|mail|laptop|computer|\bpc\b|rechner|tablet|ipad|windows|wlan|wifi|router|server/.test(t)) return 'Programme';
   return 'Sonstiges';
 }
 function audit(){
@@ -611,7 +612,7 @@ function audit(){
 function localAnswer(q){
   const t = q.toLowerCase().trim();
   if (/^(hilfe|help|\?|was kannst du|befehle)/.test(t))
-    return {text:'Das kann ich:\n• Einträge finden: „Wo ist die Tankkarte von Unit 123?“\n• „Welche Passwörter sind fällig?“\n• „Sicherheits-Check“ – schwache & doppelte Passwörter\n• „Erstelle ein Passwort mit 24 Zeichen“\n• „Neuer Eintrag Tor Halle 3“ – öffnet das Formular vorausgefüllt\n• „Wie viele Einträge habe ich?“\n' + (settings.aiKey ? '• Alles andere beantwortet die Online-KI.' : '• Mit Gemini-Schlüssel (Einstellungen) beantworte ich auch allgemeine Fragen.')};
+    return {text:'Das kann ich:\n• Einträge finden: „Wo ist die Tankkarte von Unit 123?“\n• „Welche Passwörter sind fällig?“\n• „Sicherheits-Check“ – schwache & doppelte Passwörter\n• „Erstelle ein Passwort mit 24 Zeichen“\n• „Neuer Eintrag Tor Halle 3“ – öffnet das Formular vorausgefüllt\n• 🎤 Per Sprache speichere ich sofort: „Speichere Laptop Benutzer max2000 Passwort fünf mal die neun“\n• „Wie viele Einträge habe ich?“\n' + (settings.aiKey ? '• Alles andere beantwortet die Online-KI.' : '• Mit Gemini-Schlüssel (Einstellungen) beantworte ich auch allgemeine Fragen.')};
   if (/(generier|erstell|erzeug|mach|neu(es)?|vorschlag|zufäll|zufall|sicheres?).{0,25}(passwort|kennwort)|(passwort|kennwort).{0,15}(generier|erstell|erzeug|vorschlag)/.test(t) && !/eintrag/.test(t)) {
     const n = Math.min(64, Math.max(8, Number((t.match(/\d+/) || [18])[0])));
     const pw = generate(n);
@@ -626,12 +627,8 @@ function localAnswer(q){
     const lines = CATS.map(c => [c, entries.filter(e => e.kind === c).length]).filter(x => x[1]).map(([c, n]) => '• ' + c + ': ' + n);
     return {text:'Du hast ' + entries.length + (entries.length === 1 ? ' Eintrag' : ' Einträge') + (lines.length ? ':\n' + lines.join('\n') : '.')};
   }
-  const mNew = t.match(/^(?:neuer?n? eintrag|eintrag (?:anlegen|erstellen)|leg(?:e)?(?: bitte)?(?: einen?)?(?: neuen?)?(?: eintrag)?|speicher(?:e)?|füge?)(?:\s+(?:für|fuer|an|:))?(?:\s+(.*))?$/i);
-  if (mNew) {
-    const rest = mNew[1] || '', name = q.trim().slice(q.trim().length - rest.length).replace(/\s+(an|hinzu|ab)$/i, '').trim();
-    const kind = guessKind(q);
-    return {text:'Ich öffne das Formular für „' + (name || 'Neuer Eintrag') + '“ (Kategorie: ' + kind + ').', action:() => edit(null, {name, kind})};
-  }
+  const pNew = parseSave(q);
+  if (pNew) return {text:'Ich öffne das Formular für „' + (pNew.name || 'Neuer Eintrag') + '“ (Kategorie: ' + pNew.kind + '). Tipp: Per 🎤 Spracheingabe speichere ich solche Einträge direkt.', action:() => edit(null, pNew)};
   const ws = words(t);
   if (ws.length) {
     const scored = entries.map(e => {
@@ -647,6 +644,97 @@ function localAnswer(q){
   }
   return null;
 }
+/* ===== Sprach-Speichern =====
+   „Bitte speichere Laptop Zugangsdaten max2000 Passwort fünf mal die neun“
+   → Name: Laptop · Benutzer: max2000 · Passwort: 99999 */
+const NUMW = {null:'0', eins:'1', ein:'1', eine:'1', zwei:'2', zwo:'2', drei:'3', vier:'4', 'fünf':'5', fuenf:'5', sechs:'6', sieben:'7', acht:'8', neun:'9', zehn:'10'};
+const SYMW = {ausrufezeichen:'!', ausrufungszeichen:'!', fragezeichen:'?', punkt:'.', komma:',', minus:'-', bindestrich:'-', strich:'-', unterstrich:'_', at:'@', klammeraffe:'@', raute:'#', hashtag:'#', hash:'#', stern:'*', sternchen:'*', plus:'+', dollar:'$', prozent:'%', gleich:'=', 'schrägstrich':'/', slash:'/', doppelpunkt:':', leerzeichen:' '};
+const KEYW = {
+  user:/^(zugangsdaten|zugang|benutzername|benutzer|nutzername|nutzer|user|username|login|anmeldename|anmeldung|e-?mail|mail|kartennummer|nummer|telefon|telefonnummer|handynummer)$/,
+  secret:/^(passwort|kennwort|pin|code|geheimzahl|geheimnummer|pincode)$/,
+  unit:/^(unit|kennzeichen|kostenstelle|fahrzeug)$/,
+  note:/^(notiz|bemerkung|hinweis|info)$/,
+  kind:/^(kategorie|rubrik)$/
+};
+const clean = w => w.toLowerCase().replace(/^[„"'(]+|[.,;:!?“"')]+$/g, '');
+function spoken(tokens, compact){
+  const out = []; let mode = '';
+  for (let i = 0; i < tokens.length; i++) {
+    const raw = tokens[i].replace(/[.,;:!?]+$/, '') || tokens[i], w = clean(raw);
+    if (!w && !raw) continue;
+    if (/^(groß|gross|großes|grosses|großer|großbuchstabe)$/.test(w)) { mode = 'up'; continue; }
+    if (/^(klein|kleines|kleiner|kleinbuchstabe)$/.test(w)) { mode = 'low'; continue; }
+    // „fünf mal die neun“, „5 mal 9“, „fünfmal die 9“, „5x 9“
+    let n = null, m;
+    if (tokens[i + 1] && clean(tokens[i + 1]) === 'mal' && (NUMW[w] || /^\d+$/.test(w))) { n = Number(NUMW[w] || w); i++; }
+    else if ((m = w.match(/^(\d+|[a-zäöü]+?)(?:mal|x)$/)) && (NUMW[m[1]] || /^\d+$/.test(m[1]))) n = Number(NUMW[m[1]] || m[1]);
+    if (n !== null && n > 0 && n <= 30 && tokens[i + 1]) {
+      if (/^(die|das|der|den|ein|eine)$/.test(clean(tokens[i + 1])) && tokens[i + 2]) i++;
+      const t = clean(tokens[++i]); out.push((NUMW[t] || SYMW[t] || tokens[i].replace(/[.,;:!?]+$/, '')).repeat(n)); continue;
+    }
+    let v = NUMW[w] ?? SYMW[w] ?? raw;
+    if (mode === 'up') v = v.length === 1 ? v.toUpperCase() : v[0].toUpperCase() + v.slice(1);
+    if (mode === 'low') v = v.toLowerCase();
+    mode = ''; out.push(v);
+  }
+  return compact ? out.join('') : out.join(' ').replace(/\s+([.,!?])/g, '$1');
+}
+function parseSave(q){
+  const m = q.trim().replace(/[.!]+$/, '').match(/^(?:hey\s+|hallo\s+|ok\s+)?(?:tresor[,\s]+)?(?:bitte\s+)?(?:speicher(?:e|n)?|sichere|merk(?:e)?(?:\s+dir)?|notier(?:e)?|neuer?n?\s+eintrag|eintrag\s+(?:anlegen|erstellen)|leg(?:e)?(?:\s+bitte)?(?:\s+einen?)?(?:\s+neuen?)?(?:\s+eintrag)?(?:\s+an)?|trag(?:e)?(?:\s+bitte)?(?:\s+ein)?|füge?(?:\s+hinzu)?)(?=[\s:,]|$)(?:\s*bitte)?[:,]?\s*(.*)$/i);
+  if (!m) return null;
+  const toks = m[1].split(/\s+/).filter(Boolean);
+  const seg = {name:[], user:[], secret:[], unit:[], note:[], kind:[]}; let cur = 'name';
+  for (let i = 0; i < toks.length; i++) {
+    const w = clean(toks[i]);
+    const field = Object.keys(KEYW).find(f => KEYW[f].test(w));
+    // „Zugangsdaten für Laptop …“ → gehört noch zum Namen
+    if (field && cur === 'name' && /^(für|fuer|von|vom|zum|zur)$/.test(clean(toks[i + 1] || ''))) { i++; continue; }
+    if (field && !seg[field].length && !(field === 'user' && w === 'nummer' && cur === 'secret')) { cur = field; continue; }
+    seg[cur].push(toks[i]);
+  }
+  const trim = (a, lead, tail) => { while (a.length && lead.test(clean(a[0]))) a.shift(); while (a.length && tail.test(clean(a[a.length - 1]))) a.pop(); return a; };
+  const LEAD = /^(ist|lautet|lauten|sind|heißt|heisst|=|:|-|mit|und)$/, TAIL = /^(und|mit|sowie|plus|das|die|der|den|mein|meine|meinen|lautet|ist|sind|ein|an|hinzu|ab)$/;
+  trim(seg.name, /^(die|den|das|der|dem|meine|meinen|mein|meines|für|fuer|von|vom|zum|zur|einen?|neuen?|eintrag)$/, TAIL);
+  for (const f of ['user','secret','unit','note','kind']) trim(seg[f], LEAD, TAIL);
+  const name = seg.name.join(' ').replace(/[.,:;]+$/, '').trim();
+  const k = seg.kind.join(' ').toLowerCase();
+  const kindHit = k && CATS.find(c => c.toLowerCase().startsWith(k.slice(0, 4)) || k.includes(c.toLowerCase().split(' ')[0].slice(0, 5)));
+  let kind = kindHit || guessKind(name);
+  if (kind === 'Sonstiges' && !kindHit) kind = guessKind(m[1].replace(/\b(passwort|kennwort|pin|code)\b.*$/i, ''));
+  return {
+    name: name ? name[0].toUpperCase() + name.slice(1) : '',
+    kind, kindExplicit: !!kindHit,
+    user: spoken(seg.user, kind !== 'Kontakte'),
+    secret: spoken(seg.secret, true),
+    unit: spoken(seg.unit, false),
+    note: seg.note.join(' '),
+    spokenSecret: seg.secret.join(' ')
+  };
+}
+function say(text){ try { const u = new SpeechSynthesisUtterance(text); u.lang = 'de-DE'; speechSynthesis.cancel(); speechSynthesis.speak(u); } catch {} }
+async function voiceSave(p){
+  const prev = entries.find(e => e.name.toLowerCase() === p.name.toLowerCase());
+  const e = prev ? {...prev} : {id:crypto.randomUUID(), name:p.name, kind:p.kind, user:'', secret:'', unit:'', note:'', changed:'', days:'90'};
+  if (p.kindExplicit) e.kind = p.kind;
+  if (p.user) e.user = p.user;
+  if (p.unit) e.unit = p.unit;
+  if (p.note) e.note = prev?.note ? prev.note + '\n' + p.note : p.note;
+  if (p.secret) { if (p.secret !== prev?.secret) e.changed = new Date().toISOString().slice(0, 10); e.secret = p.secret; }
+  const before = entries; entries = [...entries.filter(x => x.id !== e.id), e];
+  try { await save(); } catch { entries = before; bot('❌ Speichern fehlgeschlagen.'); return; }
+  render();
+  const undo = btn('↩️ Rückgängig', async () => {
+    const keep = entries; entries = entries.filter(x => x.id !== e.id); if (prev) entries.push(prev);
+    try { await save(); render(); undo.disabled = true; msg('Rückgängig gemacht'); say('Rückgängig gemacht'); } catch { entries = keep; msg('Speichern fehlgeschlagen'); }
+  });
+  const what = [p.user && 'Benutzer', p.secret && 'Passwort', p.unit && 'Unit', p.note && 'Notiz'].filter(Boolean).join(', ');
+  const m = bot((prev ? '🔄 Aktualisiert: „' : '✅ Gespeichert: „') + e.name + '“ in ' + catOf(e.kind).i + ' ' + e.kind + (what ? '\n(' + what + ')' : ''),
+    el('div', {style:'margin-top:6px'}, undo, btn('✏️ Bearbeiten', () => edit(e))));
+  m.append(entryCard(e));
+  say((prev ? 'Aktualisiert: ' : 'Gespeichert: ') + e.name);
+  msg((prev ? '🔄 ' : '✅ ') + e.name + ' gespeichert');
+}
+
 async function askAI(q){
   let context = '';
   if (settings.aiNames) context = '\nEinträge im Tresor (nur Name | Kategorie | Status):\n' + entries.map(e => '- ' + e.name + ' | ' + e.kind + (overdue(e) ? ' | Passwortänderung fällig' : '')).join('\n');
@@ -667,10 +755,20 @@ async function askAI(q){
     return text;
   } catch (e) { aiHistory.pop(); throw e; } finally { clearTimeout(to); }
 }
-async function ask(q){
+async function ask(q, voice = false){
   q = q.trim(); if (!q) return;
   if (!(key || demo)) return;
-  bubble('me', q); $('ask').value = '';
+  $('ask').value = '';
+  if (voice) {
+    const p = parseSave(q);
+    if (p) {
+      bubble('me', '🎤 ' + (p.spokenSecret ? q.replace(p.spokenSecret, '••••') : q));
+      if (p.name && (p.user || p.secret)) { await voiceSave(p); return; }
+      bot('Ich habe nicht alles verstanden – ich öffne das Formular. Beispiel: „Speichere Laptop Benutzer max2000 Passwort fünf mal die neun“.');
+      setTimeout(() => edit(null, p), 900); return;
+    }
+    bubble('me', '🎤 ' + q);
+  } else bubble('me', q);
   const a = localAnswer(q);
   if (a) {
     const m = bot(a.text, ...(a.extra || []));
@@ -683,17 +781,26 @@ async function ask(q){
   try { const t = await askAI(q); wait.replaceChildren(t, el('span', {className:'src', textContent:'🌐 Antwort der Online-KI (Gemini)'})); }
   catch (e) { wait.textContent = 'Die Online-KI ist gerade nicht erreichbar: ' + (e.name === 'AbortError' ? 'Zeitüberschreitung' : e.message); }
 }
-$('askForm').onsubmit = ev => { ev.preventDefault(); ask($('ask').value); };
-$('mic').onclick = () => {
+let dictating = false;   // Fallback: Diktat über die Tastatur zählt als Spracheingabe
+function setDictating(on){
+  dictating = on; $('mic').classList.toggle('rec', on);
+  $('ask').placeholder = on ? '🎤 Jetzt über das Mikrofon der Tastatur sprechen …' : 'Frag mich etwas …';
+}
+$('askForm').onsubmit = ev => { ev.preventDefault(); const v = dictating; setDictating(false); ask($('ask').value, v); };
+function startVoice(){
+  if (!(key || demo)) return;
+  if ($('assistant').hidden) tab('assistant');
   const R = window.SpeechRecognition || window.webkitSpeechRecognition;
-  if (!R) { msg('Spracheingabe nicht verfügbar – nutze das 🎤 der Tastatur.'); $('ask').focus(); return; }
-  const r = new R(); r.lang = 'de-DE'; r.interimResults = false;
-  $('mic').textContent = '⏺️';
-  r.onresult = e => { if (!(key || demo)) return; ask(e.results[0][0].transcript); };
-  r.onerror = () => msg('Spracheingabe fehlgeschlagen');
-  r.onend = () => { $('mic').textContent = '🎤'; };
-  try { r.start(); } catch { $('mic').textContent = '🎤'; msg('Spracheingabe nicht verfügbar'); }
-};
+  if (!R) { setDictating(true); $('ask').focus(); msg('Tippe auf das 🎤 deiner Tastatur und sprich'); return; }
+  const r = new R(); r.lang = 'de-DE'; r.interimResults = false; r.maxAlternatives = 1;
+  $('mic').classList.add('rec'); $('mic').textContent = '⏺️'; msg('🎤 Ich höre zu …');
+  r.onresult = e => { if (!(key || demo)) return; ask(e.results[0][0].transcript, true); };
+  r.onerror = ev => { if (ev.error === 'not-allowed' || ev.error === 'service-not-allowed') { setDictating(true); $('ask').focus(); msg('Mikrofon nicht erlaubt – nutze das 🎤 der Tastatur'); } else msg('Nichts verstanden – bitte noch einmal'); };
+  r.onend = () => { $('mic').classList.remove('rec'); $('mic').textContent = '🎤'; };
+  try { r.start(); } catch { $('mic').classList.remove('rec'); $('mic').textContent = '🎤'; setDictating(true); $('ask').focus(); }
+}
+$('mic').onclick = startVoice;
+$('talk').onclick = startVoice;
 
 /* ===== Einstellungen ===== */
 function loadSettingsForm(){
