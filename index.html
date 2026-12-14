@@ -178,7 +178,7 @@ button.rec,#talk:active{background:linear-gradient(135deg,#dc2626,#f43f5e)!impor
 <div id="shield" hidden>🔒</div>
 <div id="ptr" aria-hidden="true"><span>↻</span></div>
 <main>
-  <header class="top"><img src="icon-192.png" alt=""><div><h1>KI-Tresor</h1><small id="appVer">Version 3.3 · AES-256 auf deinem Gerät</small></div></header>
+  <header class="top"><img src="icon-192.png" alt=""><div><h1>KI-Tresor</h1><small id="appVer">Version 3.4 · AES-256 auf deinem Gerät</small></div></header>
   <p id="status" role="status"></p>
 
   <!-- ANMELDUNG -->
@@ -1144,10 +1144,10 @@ async function askAI(q){
    1) Schlüssel im Header, 2) falls der Browser das blockiert: Schlüssel in der Adresse,
    3) falls das Modell fehlt oder kein Kontingent hat: andere kostenlose Modelle probieren */
 const AI_MODELS = ['gemini-3.5-flash', 'gemini-3.1-flash-lite', 'gemini-2.5-flash', 'gemini-2.5-flash-lite'];
-let aiSwitched = null, aiLastVariant = '';
+let aiSwitched = null, aiLastVariant = '', aiProgress = null;
 const cleanKey = v => String(v || '').replace(/[^A-Za-z0-9_.\-]/g, '');   // Punkt erlaubt: neue Schlüssel „AQ.…“
 async function geminiOnce(model, body, viaUrl){
-  const ctrl = new AbortController(), to = setTimeout(() => ctrl.abort(), 30000);
+  const ctrl = new AbortController(), to = setTimeout(() => ctrl.abort(), 15000);   // 15 s pro Modell, dann nächstes
   const k = cleanKey(settings.aiKey);
   const url = 'https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(model) + ':generateContent' + (viaUrl ? '?key=' + encodeURIComponent(k) : '');
   const headers = {'Content-Type':'application/json'}; if (!viaUrl) headers['x-goog-api-key'] = k;
@@ -1166,17 +1166,18 @@ async function geminiCall(sys, contents){
   const models = [first, ...AI_MODELS.filter(m => m !== first)];
   let lastErr = null, viaUrl = false;
   for (const model of models) {
+    aiProgress?.(model);
     try { const text = await geminiOnce(model, body, viaUrl); aiLastVariant = model + (viaUrl ? ' · Schlüssel in Adresse' : ''); return {text, model}; }
     catch (e) {
       lastErr = e;
       // Netzwerk/Browser-Sperre → gleiches Modell mit Schlüssel in der Adresse
       if (!viaUrl && e.name === 'TypeError') {
         try { viaUrl = true; const text = await geminiOnce(model, body, true); aiLastVariant = model + ' · Schlüssel in Adresse'; return {text, model}; }
-        catch (e2) { lastErr = e2; if (e2.name === 'TypeError' || e2.name === 'AbortError') throw e2; }
+        catch (e2) { lastErr = e2; if (e2.name === 'TypeError') throw e2; }
       }
       const m = String(lastErr.message);
       // Modell fehlt / kein Zugriff für dieses Projekt / kein freies Kontingent → nächstes Modell
-      const tryNext = lastErr.status === 404 || lastErr.status >= 500 || /high demand|overloaded|unavailable|try again later/i.test(m) || ((lastErr.status === 401 || lastErr.status === 403) && !/api key not valid/i.test(m)) || /not found|not supported|limit: ?0|free.?tier|access_token_type_unsupported/i.test(m);
+      const tryNext = lastErr.name === 'AbortError' || lastErr.status === 404 || lastErr.status >= 500 || /high demand|overloaded|unavailable|try again later/i.test(m) || ((lastErr.status === 401 || lastErr.status === 403) && !/api key not valid/i.test(m)) || /not found|not supported|limit: ?0|free.?tier|access_token_type_unsupported/i.test(m);
       if (!tryNext) throw lastErr;
     }
   }
@@ -1259,7 +1260,7 @@ $('aiPaste').onclick = async () => {
 };
 function aiError(e){
   const m = String(e && (e.message || e) || '');
-  if (e && e.name === 'AbortError') return 'Zeitüberschreitung – Google hat nicht rechtzeitig geantwortet. Bitte nochmal versuchen.';
+  if (e && e.name === 'AbortError') return 'Google hat bei keinem Modell rechtzeitig geantwortet (überlastet). Bitte in ein paar Minuten nochmal – dein Schlüssel ist in Ordnung.';
   if (/failed to fetch|load failed|networkerror|network/i.test(m)) return 'Keine Verbindung zu Google – bitte Internet prüfen.';
   if (/access_token_type_unsupported|unauthenticated|invalid authentication/i.test(m)) return 'Google lehnt den Schlüssel für alle Modelle ab. Bitte in AI Studio einen neuen Schlüssel erstellen, komplett kopieren und einfügen.';
   if (/api key not valid|api_key_invalid|invalid api key|permission_denied|unregistered callers/i.test(m)) return 'Der Schlüssel ist ungültig. Bitte in AI Studio nochmal komplett kopieren (ohne Leerzeichen) und einfügen.';
@@ -1279,6 +1280,7 @@ async function testAI(){
   if (!settings.aiKey) { settings = prev; aiShow('err', '❌ Kein Schlüssel eingetragen.'); return; }
   $('aiTest').disabled = $('aiSave').disabled = true;
   aiShow('wait', '⏳ Teste die Verbindung zu Gemini …');
+  aiProgress = m => aiShow('wait', '⏳ Teste die Verbindung zu Gemini …', 'Probiere Modell ' + m + ' …');
   const hist = aiHistory; aiHistory = [];
   try {
     aiSwitched = null;
@@ -1287,7 +1289,7 @@ async function testAI(){
     aiShow('ok', '✅ Online-KI funktioniert!', 'Antwort von Gemini: „' + t.slice(0, 160) + '“\nVerbindung: ' + aiLastVariant + (sw ? '\nHinweis: Modell automatisch auf ' + sw + ' umgestellt.' : ''));
     if (sw) { prev.aiModel = sw; $('aiModel').value = sw; }
   } catch (e) { aiShow('err', '❌ ' + aiError(e), 'Meldung von Google: ' + (e.name === 'AbortError' ? 'Timeout' : (e.status ? 'HTTP ' + e.status + ' ' + (e.gstatus || '') + ' – ' : '') + e.message) + '\nSchlüssel: ' + (cleanKey(settings.aiKey).slice(0, 4) + '…' + cleanKey(settings.aiKey).slice(-4)) + ' · ' + cleanKey(settings.aiKey).length + ' Zeichen · App-Version ' + myVersion); }
-  finally { aiHistory = hist; settings = prev; $('aiTest').disabled = $('aiSave').disabled = false; }
+  finally { aiProgress = null; aiHistory = hist; settings = prev; $('aiTest').disabled = $('aiSave').disabled = false; }
 }
 $('aiSave').onclick = async () => {
   settings.aiKey = cleanKey($('aiKey').value); $('aiKey').value = settings.aiKey; settings.aiModel = $('aiModel').value.trim() || 'gemini-3.5-flash'; settings.aiNames = $('aiNames').checked;
