@@ -153,6 +153,9 @@ button.rec,#talk:active{background:linear-gradient(135deg,#dc2626,#f43f5e)!impor
 .vex summary{cursor:pointer;font-weight:600}
 .vhint{font-size:15px;font-weight:600;color:var(--txt);background:#6366f11f;border-radius:12px;padding:8px 10px;min-height:2.4em;margin:8px 0}
 #vText{min-height:44px;font-size:15px;color:var(--mut)}
+.vf .vpen{font-size:14px;opacity:.55}
+.vf.edit input,.vf.edit select{margin:2px 0 0;padding:9px 10px;font-size:17px;background:#0a1020}
+.vf .vok{width:auto;margin:0;padding:10px 14px;font-size:18px;border-radius:12px}
 .empty{text-align:center;padding:30px 10px}
 .empty div{font-size:48px;animation:pop .5s ease both}
 </style>
@@ -160,7 +163,7 @@ button.rec,#talk:active{background:linear-gradient(135deg,#dc2626,#f43f5e)!impor
 <body>
 <div id="shield" hidden>🔒</div>
 <main>
-  <header class="top"><img src="icon-192.png" alt=""><div><h1>KI-Tresor</h1><small>Version 2.7 · AES-256 auf deinem Gerät</small></div></header>
+  <header class="top"><img src="icon-192.png" alt=""><div><h1>KI-Tresor</h1><small>Version 2.8 · AES-256 auf deinem Gerät</small></div></header>
   <p id="status" role="status"></p>
 
   <!-- ANMELDUNG -->
@@ -310,11 +313,12 @@ button.rec,#talk:active{background:linear-gradient(135deg,#dc2626,#f43f5e)!impor
       <details class="vex"><summary>💡 So geht's</summary>
         <b>Schritt für Schritt:</b> Name sagen → <b>„okay“</b> → Benutzer → <b>„okay“</b> → Passwort → <b>„okay“</b> = gespeichert ✅<br>
         <b>Falsch verstanden?</b> Einfach nochmal sagen – oder <b>„löschen“</b>. Bestimmtes Feld: <b>„Benutzername löschen“</b>, <b>„Passwort korrigieren“</b>, <b>„Name löschen“</b>, dann neu sagen.<br>
+        <b>Selbst eintippen:</b> Feld antippen ✏️ → schreiben → ✓ (oder 📝 Formular für alle Felder)<br>
         <b>Weitere Befehle:</b> „überspringen“ · „alles löschen“ · „speichern“ · „abbrechen“<br>
         <b>Alles auf einmal:</b> „Laptop Benutzer max2000 Passwort fünf mal die neun“<br>
         <small>Zahlen &amp; Zeichen: „fünf mal die neun“ = 99999 · „groß A“ = A · „Ausrufezeichen“ = ! · „Punkt“ = . · „at“ = @ · „mein Name“/„meine Adresse“ kommen aus 👤 Mein Profil</small>
       </details>
-      <div class="row"><button id="vAgain" type="button" class="sec">🧹 Alles neu</button><button id="vSave" type="button">✅ Speichern</button></div>
+      <div class="row"><button id="vAgain" type="button" class="sec">🧹 Alles neu</button><button id="vForm" type="button" class="sec">📝 Formular</button><button id="vSave" type="button">✅ Speichern</button></div>
     </div>
     <div id="vDone" hidden>
       <h2 id="vDoneTitle" style="justify-content:center"></h2>
@@ -898,7 +902,7 @@ const FLD = {name:/^(name|namen|bezeichnung|titel|eintragsname)$/, user:KEYW.use
 const FLBL = {name:'den Namen', user:'den Benutzernamen', secret:'das Passwort', unit:'Kennzeichen / Unit', note:'die Notiz', kind:'die Kategorie'};
 const FNAME = {name:'Name', user:'Benutzer', secret:'Passwort', unit:'Kennzeichen', note:'Notiz', kind:'Kategorie'};
 const VF = [['name','🏷️','Name'], ['kind','📂','Kategorie'], ['user','👤','Benutzer / Nummer'], ['secret','🔒','Passwort / PIN'], ['unit','🚗','Kennzeichen / Unit'], ['note','📝','Notiz']];
-const V = {rec:null, on:false, saved:false, kb:false, reveal:false, f:null, active:'name', kindSet:false, kbTimer:null, msg:''};
+const V = {editing:null, rec:null, on:false, saved:false, kb:false, reveal:false, f:null, active:'name', kindSet:false, kbTimer:null, msg:''};
 const vEmpty = () => ({name:'', kind:'Sonstiges', user:'', secret:'', unit:'', note:''});
 const vComplete = () => !!V.f.name && !!(V.f.user || V.f.secret);
 function nextMissing(after){ for (const f of ORDER.slice(ORDER.indexOf(after) + 1)) if (!V.f[f]) return f; return null; }
@@ -922,7 +926,7 @@ function setVal(f, text){
 }
 function vClear(f){ if (f === 'kind') { V.kindSet = false; V.f.kind = V.f.name ? guessKind(V.f.name) : 'Sonstiges'; } else V.f[f] = ''; }
 function vHandle(raw){
-  if (!V.on || V.saved) return;
+  if (!V.on || V.saved || V.editing) return;   // während du tippst, wird Sprache ignoriert
   const n = raw.toLowerCase().replace(/[.,!?;:„“"]/g, ' ').replace(/\b(benutzer|nutzer) name\b/g, '$1name').replace(/\bpass wort\b/g, 'passwort').replace(/\s+/g, ' ').trim();
   if (!n) return;
   $('vText').value = raw.trim();
@@ -972,7 +976,7 @@ function vHandle(raw){
 }
 function openVoice(){
   if (!(key || demo)) return;
-  Object.assign(V, {on:true, saved:false, kb:false, reveal:false, f:vEmpty(), active:'name', kindSet:false, msg:'Sag den Namen des Eintrags – z. B. „Laptop“.'});
+  Object.assign(V, {editing:null, on:true, saved:false, kb:false, reveal:false, f:vEmpty(), active:'name', kindSet:false, msg:'Sag den Namen des Eintrags – z. B. „Laptop“. Oder tippe ein Feld an und schreib selbst.'});
   $('vText').value = ''; $('vDone').hidden = true; $('vMain').hidden = false; $('voice').hidden = false;
   vRender(); vListen();
 }
@@ -1010,16 +1014,51 @@ function vKeyboard(reason){
   vState('⌨️ ' + reason + ' Tippe ins Feld unten und dann auf das 🎤 deiner Tastatur.', 'kb');
   try { $('vText').focus(); } catch {}
 }
+function vCommit(f, value){
+  V.editing = null;
+  if (f === 'kind') { V.f.kind = value; V.kindSet = true; }
+  else {
+    V.f[f] = value.trim();
+    if (f === 'name' && V.f.name && !V.kindSet) V.f.kind = guessKind(V.f.name);
+  }
+  if (!V.f[f]) return vSay(FNAME[f] + ' ist leer – sag oder tippe es.');
+  const nx = ORDER.includes(f) ? nextMissing(f) : null;
+  if (nx) { V.active = nx; return vSay('✓ ' + FNAME[f] + ' übernommen – jetzt ' + FLBL[nx] + ' (sprechen oder antippen).'); }
+  V.active = f;
+  vSay(vComplete() ? '✓ Übernommen – sag „okay“ oder tippe auf „Speichern“.' : '✓ ' + FNAME[f] + ' übernommen.');
+}
+function vEdit(f){
+  V.editing = f; V.active = f; vRender();
+  const i = $('vIn'); if (i) { i.focus(); if (i.select && i.tagName === 'INPUT') i.select(); }
+}
 function vRender(){
   const f0 = V.f;
-  $('vFields').replaceChildren(...VF.filter(([f]) => (f !== 'unit' && f !== 'note') || f0[f] || V.active === f).map(([f, icon, lbl]) => {
+  $('vFields').replaceChildren(...VF.filter(([f]) => (f !== 'unit' && f !== 'note') || f0[f] || V.active === f || V.editing === f).map(([f, icon, lbl]) => {
     const has = f === 'kind' ? !!f0.name || V.kindSet : !!f0[f];
-    const val = f === 'kind' ? catOf(f0.kind).i + ' ' + f0.kind : has ? vShow(f) + (f === 'secret' ? '  👁️' : '') : (V.active === f ? '🎤 sag es jetzt …' : '– noch leer');
+    if (V.editing === f) {
+      // Manuelle Eingabe direkt im Feld
+      let inp;
+      if (f === 'kind') {
+        inp = el('select', {id:'vIn'}, ...CATS.map(c => el('option', {value:c, textContent:catOf(c).i + ' ' + c, selected:c === f0.kind})));
+        inp.onchange = () => vCommit('kind', inp.value);
+      } else {
+        inp = el('input', {id:'vIn', value:f0[f] || '', placeholder:lbl + ' eintippen …', autocomplete:'off', autocapitalize:f === 'name' ? 'sentences' : 'off', spellcheck:false, enterKeyHint:'next'});
+        if (f === 'unit' || f === 'user') inp.setAttribute('autocorrect', 'off');
+        inp.onkeydown = ev => { if (ev.key === 'Enter') { ev.preventDefault(); vCommit(f, inp.value); } };
+      }
+      const ok = el('button', {type:'button', className:'vok', textContent:'✓'});
+      ok.onpointerdown = ev => ev.preventDefault();   // Fokus behalten, damit „blur“ nicht doppelt speichert
+      ok.onclick = () => vCommit(f, inp.value);
+      inp.onblur = () => setTimeout(() => { if (V.editing === f) vCommit(f, inp.value); }, 150);
+      return el('div', {className:'vf act edit'}, el('span', {className:'vi', textContent:icon}), el('div', {}, el('small', {textContent:lbl + ' – tippen'}), inp), ok);
+    }
+    const val = f === 'kind' ? catOf(f0.kind).i + ' ' + f0.kind : has ? vShow(f) : (V.active === f ? '🎤 sag es jetzt – oder antippen ⌨️' : '– noch leer · antippen zum Tippen');
     const x = el('button', {type:'button', className:'vx', textContent:'✕', title:FNAME[f] + ' löschen'});
-    x.onclick = ev => { ev.stopPropagation(); vClear(f); V.active = f; vSay('🗑️ ' + FNAME[f] + ' gelöscht – sag jetzt ' + FLBL[f] + '.'); };
+    x.onclick = ev => { ev.stopPropagation(); vClear(f); V.active = f; vSay('🗑️ ' + FNAME[f] + ' gelöscht – sag es oder tipp es ein.'); };
+    const pen = el('span', {className:'vpen', textContent:'✏️'});
     const row = el('div', {className:'vf' + (has ? ' ok' : '') + (V.active === f ? ' act' : '')}, el('span', {className:'vi', textContent:icon}),
-      el('div', {}, el('small', {textContent:lbl}), el('b', {textContent:val})), has && f !== 'kind' ? x : el('span', {className:'vc', textContent:has ? '✓' : ''}));
-    row.onclick = () => { if (f === 'secret' && has) V.reveal = !V.reveal; V.active = f; vSay(has ? FNAME[f] + ' ausgewählt – sag es neu oder „okay“.' : 'Sag jetzt ' + FLBL[f] + '.'); };
+      el('div', {}, el('small', {textContent:lbl}), el('b', {textContent:val})), pen, has && f !== 'kind' ? x : null);
+    row.onclick = () => vEdit(f);
     return row;
   }));
   $('vHint').textContent = V.msg;
@@ -1041,7 +1080,8 @@ async function vSave(){
 // Tastatur-Diktat: nach kurzer Pause (oder Enter) wird der Text verarbeitet
 $('vText').addEventListener('input', () => { if (!V.kb) return; clearTimeout(V.kbTimer); V.kbTimer = setTimeout(() => { const t = $('vText').value; if (t.trim()) { vHandle(t); $('vText').value = ''; } }, 1500); });
 $('vText').addEventListener('keydown', ev => { if (ev.key === 'Enter') { ev.preventDefault(); clearTimeout(V.kbTimer); const t = $('vText').value; if (t.trim()) { vHandle(t); if (V.kb) $('vText').value = ''; } } });
-$('vSave').onclick = vSave;
+$('vSave').onclick = () => { if (V.editing) { const i = $('vIn'); if (i) vCommit(V.editing, i.value); } vSave(); };
+$('vForm').onclick = () => { const p = {...V.f}; closeVoice(); edit(null, p); };
 $('vAgain').onclick = () => vHandle('alles löschen');
 $('vClose').onclick = closeVoice;
 $('vFinish').onclick = () => { closeVoice(); tab('vault'); };
