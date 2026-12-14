@@ -15,73 +15,121 @@
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <title>KI-Tresor</title>
 <style>
-:root{--bg:#0b1220;--card:#16213a;--card2:#1e2b48;--line:#2d3d5f;--txt:#f1f5f9;--mut:#94a3b8;--acc:#2563eb;--gold:#fbbf24;--red:#ef4444;--green:#22c55e}
+:root{--bg:#070b16;--card:#121a2e;--card2:#1a2540;--line:#26355a;--txt:#f1f5f9;--mut:#94a3b8;--acc:#6366f1;--acc2:#06b6d4;--gold:#fbbf24;--red:#ef4444;--green:#22c55e;--grad:linear-gradient(135deg,#6366f1,#06b6d4)}
 *{box-sizing:border-box}
 html,body{margin:0;background:var(--bg);color:var(--txt);font:16px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;-webkit-tap-highlight-color:transparent}
-body{padding:env(safe-area-inset-top) 0 calc(76px + env(safe-area-inset-bottom))}
+body{padding:env(safe-area-inset-top) 0 calc(84px + env(safe-area-inset-bottom));min-height:100vh}
+body::before{content:'';position:fixed;inset:-20%;z-index:-1;background:radial-gradient(40% 30% at 15% 10%,#6366f133,transparent 70%),radial-gradient(35% 30% at 90% 25%,#06b6d426,transparent 70%),radial-gradient(40% 35% at 50% 100%,#a855f722,transparent 70%);animation:drift 22s ease-in-out infinite alternate}
+@keyframes drift{to{transform:translate(4%,-3%) rotate(6deg)}}
+@keyframes up{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+@keyframes pop{0%{transform:scale(.9);opacity:0}100%{transform:scale(1);opacity:1}}
+@keyframes glow{0%,100%{box-shadow:0 0 0 0 #6366f155}50%{box-shadow:0 0 28px 6px #6366f155}}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.55}}
 main{max-width:680px;margin:auto;padding:14px}
-h1{font-size:22px;margin:6px 0 2px;display:flex;align-items:center;gap:10px}
-h1 img{width:34px;height:34px;border-radius:9px}
-h2{font-size:18px;margin:18px 0 8px}
+header.top{display:flex;align-items:center;gap:12px;margin:6px 0 4px}
+header.top img{width:44px;height:44px;border-radius:13px;animation:glow 4s ease-in-out infinite}
+h1{font-size:23px;margin:0;background:var(--grad);-webkit-background-clip:text;background-clip:text;color:transparent;font-weight:800;letter-spacing:-.3px}
+h2{font-size:17px;margin:22px 0 8px;display:flex;align-items:center;gap:8px}
 small,.mut{color:var(--mut)}
-input,select,textarea,button{font:inherit;color:var(--txt);border-radius:12px;border:1px solid var(--line);background:var(--card2);padding:12px;width:100%;margin:5px 0}
+input,select,textarea,button{font:inherit;color:var(--txt);border-radius:14px;border:1px solid var(--line);background:var(--card2);padding:12px;width:100%;margin:5px 0;transition:border-color .2s,box-shadow .2s,transform .12s,background .2s}
+input:focus,select:focus,textarea:focus{outline:none;border-color:var(--acc);box-shadow:0 0 0 3px #6366f140}
 textarea{min-height:80px;resize:vertical}
-button{background:var(--acc);border:0;font-weight:600;cursor:pointer}
-button.sec{background:var(--card2);border:1px solid var(--line);font-weight:500}
-button.red{background:#7f1d1d}
+button{background:var(--grad);border:0;font-weight:650;cursor:pointer;box-shadow:0 6px 18px -8px #6366f1aa}
+button:active{transform:scale(.96)}
+button.sec{background:var(--card2);border:1px solid var(--line);font-weight:500;box-shadow:none}
+button.red{background:linear-gradient(135deg,#991b1b,#dc2626)}
 button.small{width:auto;padding:7px 11px;font-size:14px;margin:3px 4px 3px 0}
 button:disabled{opacity:.5}
 label{display:block;margin-top:10px;font-size:14px;color:var(--mut)}
 label.chk{display:flex;gap:10px;align-items:flex-start;color:var(--txt)}
 label.chk input{width:22px;height:22px;flex:none;margin:2px 0}
 [hidden]{display:none!important}
+section:not([hidden]){animation:up .35s ease both}
 .row{display:flex;gap:8px}.row>*{flex:1}
-.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin:10px 0}
+.card{background:linear-gradient(180deg,#16203a,#111a2f);border:1px solid var(--line);border-radius:18px;padding:14px;margin:10px 0;box-shadow:0 10px 30px -18px #000}
 .card strong{font-size:17px}
-.secret{font-family:ui-monospace,Menlo,monospace;word-break:break-all;background:#0f172a;padding:6px 9px;border-radius:8px;display:inline-block;margin:4px 0}
-.chips{display:flex;gap:6px;overflow-x:auto;padding:4px 0;scrollbar-width:none}
-.chips button{width:auto;white-space:nowrap;background:var(--card2);border:1px solid var(--line);font-weight:500;padding:7px 12px;font-size:14px}
-.chips button.on{background:var(--acc);border-color:var(--acc)}
-.badge{display:inline-block;font-size:12px;padding:2px 8px;border-radius:99px;background:#78350f;color:#fde68a;margin-left:6px}
-.banner{background:#422006;border:1px solid #a16207;border-radius:12px;padding:10px 12px;margin:10px 0}
-#status{min-height:1.4em;color:var(--gold);margin:6px 0}
-nav{position:fixed;left:0;right:0;bottom:0;background:#0f172acc;backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);border-top:1px solid var(--line);display:flex;padding:6px 6px calc(6px + env(safe-area-inset-bottom))}
-nav button{background:none;margin:0;padding:8px 4px;font-size:13px;font-weight:500;color:var(--mut);display:flex;flex-direction:column;align-items:center;gap:2px}
-nav button b{font-size:21px;line-height:1}
-nav button.on{color:var(--txt)}
+.secret{font-family:ui-monospace,Menlo,monospace;word-break:break-all;background:#0a1020;border:1px solid var(--line);padding:6px 10px;border-radius:10px;display:inline-block;margin:4px 0}
+.chips{display:flex;gap:7px;overflow-x:auto;padding:6px 0;scrollbar-width:none}
+.chips::-webkit-scrollbar{display:none}
+.chips button{width:auto;white-space:nowrap;background:var(--card2);border:1px solid var(--line);font-weight:500;padding:7px 12px;font-size:14px;margin:0;box-shadow:none;border-radius:99px}
+.chips button i{font-style:normal;font-size:12px;opacity:.75;margin-left:4px}
+.chips button.on{background:var(--c,var(--acc));border-color:transparent;box-shadow:0 4px 14px -4px var(--c,var(--acc))}
+.badge{display:inline-block;font-size:11.5px;padding:2px 8px;border-radius:99px;background:#78350f;color:#fde68a;margin-left:6px;animation:pulse 2s infinite;vertical-align:middle}
+.badge.weak{background:#7f1d1d;color:#fecaca;animation:none}
+.banner{background:linear-gradient(135deg,#422006,#3b1d06);border:1px solid #a16207;border-radius:14px;padding:10px 12px;margin:10px 0}
+#status{position:fixed;left:50%;top:calc(12px + env(safe-area-inset-top));transform:translate(-50%,-30px);z-index:60;margin:0;max-width:92%;background:#1e293bf2;border:1px solid var(--line);color:var(--txt);padding:10px 16px;border-radius:99px;font-size:14px;box-shadow:0 10px 30px -10px #000;opacity:0;pointer-events:none;transition:.3s}
+#status:not(:empty){opacity:1;transform:translate(-50%,0)}
+nav{position:fixed;left:10px;right:10px;bottom:calc(10px + env(safe-area-inset-bottom));max-width:520px;margin:auto;background:#0f172ad9;backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);border:1px solid var(--line);border-radius:22px;display:flex;padding:6px;box-shadow:0 12px 30px -10px #000}
+nav button{background:none;margin:0;padding:8px 4px;font-size:12.5px;font-weight:500;color:var(--mut);display:flex;flex-direction:column;align-items:center;gap:2px;box-shadow:none;border-radius:16px}
+nav button b{font-size:21px;line-height:1;transition:transform .2s}
+nav button.on{color:var(--txt);background:#6366f12e}
+nav button.on b{transform:translateY(-2px) scale(1.12)}
 .chat{display:flex;flex-direction:column;gap:8px;margin-bottom:10px}
-.msg{max-width:88%;padding:10px 13px;border-radius:16px;white-space:pre-wrap;word-wrap:break-word}
-.msg.me{align-self:flex-end;background:var(--acc);border-bottom-right-radius:5px}
+.msg{max-width:88%;padding:10px 13px;border-radius:18px;white-space:pre-wrap;word-wrap:break-word;animation:pop .25s ease both}
+.msg.me{align-self:flex-end;background:var(--grad);border-bottom-right-radius:5px}
 .msg.bot{align-self:flex-start;background:var(--card);border:1px solid var(--line);border-bottom-left-radius:5px}
 .msg .card{background:var(--card2);margin:8px 0 0}
 .msg .src{display:block;font-size:12px;color:var(--mut);margin-top:6px}
-.composer{position:sticky;bottom:calc(70px + env(safe-area-inset-bottom));background:var(--bg);padding:6px 0;display:flex;gap:6px;align-items:center}
-.composer input{margin:0}
-.composer button{width:auto;margin:0;padding:12px 14px}
+.composer{position:sticky;bottom:calc(84px + env(safe-area-inset-bottom));background:var(--bg);padding:6px 0;display:flex;gap:6px;align-items:center}
+.composer input{margin:0;border-radius:99px}
+.composer button{width:auto;margin:0;padding:12px 15px;border-radius:99px}
 .meter{height:6px;border-radius:9px;background:var(--line);overflow:hidden;margin-top:4px}
-.meter i{display:block;height:100%;width:0;transition:.2s}
+.meter i{display:block;height:100%;width:0;transition:.3s}
 #shield{position:fixed;inset:0;background:var(--bg);z-index:50;display:flex;align-items:center;justify-content:center;font-size:60px}
 .suggest{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 12px}
-.suggest button{width:auto;font-size:13px;padding:6px 10px;background:var(--card2);border:1px solid var(--line);font-weight:500;margin:0}
-.idx h3{font-size:15px;color:var(--gold);margin:16px 0 4px;padding-bottom:4px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between}
-.idx .it{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:11px 4px;border-bottom:1px solid #1e2b48;cursor:pointer}
-.idx .it span:first-child{font-weight:500}
-.idx .it small{text-align:right;flex:none;max-width:45%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.idx .it.open{color:var(--gold)}
-.idx .card{margin:4px 0 10px}
-.az{display:flex;flex-wrap:wrap;gap:4px;margin:6px 0}
-.az button{width:auto;padding:4px 8px;font-size:13px;margin:0;background:var(--card2);border:1px solid var(--line);font-weight:500}
+.suggest button{width:auto;font-size:13px;padding:6px 11px;background:var(--card2);border:1px solid var(--line);font-weight:500;margin:0;box-shadow:none;border-radius:99px}
+/* Login */
+.hero{text-align:center;padding:26px 10px 6px}
+.hero .lockicon{width:92px;height:92px;margin:0 auto 12px;border-radius:28px;display:flex;align-items:center;justify-content:center;font-size:46px;background:var(--grad);animation:glow 3s ease-in-out infinite,pop .5s ease both}
+.hero p{margin:4px 0 0}
+/* Begrüßung + Kacheln */
+.hello{font-size:20px;font-weight:700;margin:12px 0 2px}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:10px 0}
+.tile{margin:0;padding:12px 8px;border-radius:16px;background:var(--card);border:1px solid var(--line);box-shadow:none;display:flex;flex-direction:column;align-items:center;gap:1px;font-weight:500}
+.tile b{font-size:24px;line-height:1.1;font-weight:800}
+.tile span{font-size:12px;color:var(--mut)}
+.tile.warn b{color:var(--gold)}
+.tile.on{border-color:var(--acc);background:#6366f122;box-shadow:0 0 0 2px #6366f155}
+.tools{display:flex;gap:8px;align-items:center;margin:4px 0}
+.tools select{flex:1;margin:0;padding:9px 12px;font-size:14px;border-radius:12px}
+.tools button{flex:none;width:auto;margin:0;padding:9px 12px;font-size:14px}
+.search{position:relative}
+/* Verzeichnis */
+.av{width:38px;height:38px;flex:none;border-radius:12px;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:16px;color:#fff;background:linear-gradient(135deg,var(--c),color-mix(in srgb,var(--c) 55%,#000));box-shadow:0 4px 12px -5px var(--c)}
+.grp{margin:12px 0;border-radius:18px;background:var(--card);border:1px solid var(--line);overflow:hidden;animation:up .35s ease both;animation-delay:var(--d,0s)}
+.grp>h3{margin:0;padding:12px 14px;font-size:15px;display:flex;align-items:center;gap:10px;cursor:pointer;background:linear-gradient(90deg,color-mix(in srgb,var(--c) 22%,transparent),transparent);border-left:4px solid var(--c)}
+.grp>h3 .n{margin-left:auto;font-size:12px;background:color-mix(in srgb,var(--c) 30%,transparent);padding:2px 9px;border-radius:99px}
+.grp>h3 .chev{transition:transform .25s;color:var(--mut)}
+.grp.closed>h3 .chev{transform:rotate(-90deg)}
+.grp.closed .items{display:none}
+.it{display:flex;align-items:center;gap:11px;padding:10px 14px;border-top:1px solid #1d2a47;cursor:pointer;transition:background .15s}
+.it:active{background:#ffffff0a}
+.it .t{flex:1;min-width:0}
+.it .t div{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.it .t small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.it .arr{color:var(--mut);transition:transform .2s}
+.it.open .arr{transform:rotate(90deg);color:var(--txt)}
+.it.open{background:#ffffff08}
+.items>.card{margin:0 10px 10px;animation:pop .2s ease both}
+.items>.card .head{display:none}
+/* Karten */
+.ecard{border-left:4px solid var(--c,var(--line));animation:up .3s ease both;animation-delay:var(--d,0s)}
+.ecard .head{display:flex;align-items:center;gap:11px;margin-bottom:6px}
+.ecard .head .t{flex:1;min-width:0}
+.ecard .line{display:flex;align-items:center;flex-wrap:wrap;gap:4px;margin:3px 0}
+.empty{text-align:center;padding:30px 10px}
+.empty div{font-size:48px;animation:pop .5s ease both}
 </style>
 </head>
 <body>
 <div id="shield" hidden>🔒</div>
 <main>
-  <h1><img src="icon-192.png" alt="">KI-Tresor</h1>
-  <small>Version 2.2 · Verschlüsselt auf deinem Gerät (AES-256)</small>
+  <header class="top"><img src="icon-192.png" alt=""><div><h1>KI-Tresor</h1><small>Version 2.3 · AES-256 auf deinem Gerät</small></div></header>
   <p id="status" role="status"></p>
 
   <!-- ANMELDUNG -->
   <section id="login">
+    <div class="hero"><div class="lockicon">🔐</div><p class="mut">Deine Passwörter. Sicher. Sortiert.</p></div>
     <div class="card">
       <p id="intro" style="margin-top:0"></p>
       <input id="pw" type="password" autocomplete="current-password" placeholder="Master-Passwort" enterkeyhint="go">
@@ -101,10 +149,22 @@ nav button.on{color:var(--txt)}
   <!-- TRESOR -->
   <section id="vault" hidden>
     <div id="pinBanner" class="banner" hidden>⚠️ Dein Tresor ist noch mit einer kurzen 6-stelligen PIN geschützt. Bitte unter <b>Einstellungen</b> ein längeres Master-Passwort festlegen.</div>
-    <div class="row"><button id="new">+ Neuer Eintrag</button><button id="lock" class="sec">🔒 Sperren</button></div>
-    <input id="search" type="search" placeholder="🔎 Suchen …">
+    <div class="hello" id="hello"></div>
+    <div class="stats" id="stats"></div>
+    <div class="row"><button id="new">＋ Neuer Eintrag</button><button id="lock" class="sec" style="flex:.6">🔒 Sperren</button></div>
+    <input id="search" type="search" placeholder="🔎 Name, Benutzer, Unit, Notiz …">
     <div class="chips" id="cats"></div>
-    <div class="row" style="align-items:center"><p id="due" class="mut" style="flex:2;margin:6px 0"></p><button id="viewBtn" class="small sec" style="flex:none"></button></div>
+    <div class="tools">
+      <select id="sortBy" aria-label="Sortierung">
+        <option value="az">↓ A → Z</option>
+        <option value="za">↑ Z → A</option>
+        <option value="due">⚠️ Fällige zuerst</option>
+        <option value="new">🕒 Zuletzt geändert</option>
+        <option value="old">⏳ Am längsten nicht geändert</option>
+      </select>
+      <button id="foldBtn" class="sec" hidden>⇕</button>
+      <button id="viewBtn" class="sec"></button>
+    </div>
     <div id="results"></div>
   </section>
 
@@ -313,7 +373,7 @@ $('demo').onclick = () => {
 };
 
 function showApp(){
-  $('login').hidden = true; $('nav').hidden = false; filter = 'Alle';
+  $('login').hidden = true; $('nav').hidden = false; filter = 'Alle'; quick = null;
   $('export').disabled = demo; $('import').disabled = demo; $('changePw').disabled = demo; $('wipe').disabled = demo;
   loadSettingsForm(); tab('vault'); render(); resetChat(); touch();
 }
@@ -356,16 +416,40 @@ async function copy(text, what){
     setTimeout(() => navigator.clipboard.writeText('').catch(() => {}), 30000);
   } catch { msg('Kopieren nicht möglich'); }
 }
+const CAT = {
+  'Programme':        {i:'💻', c:'#6366f1'},
+  'Tankkarten':       {i:'⛽', c:'#f59e0b'},
+  'Kontakte':         {i:'👤', c:'#10b981'},
+  'Kostenstellen':    {i:'🏷️', c:'#a855f7'},
+  'Schlüssel & Codes':{i:'🔑', c:'#ef4444'},
+  'Sonstiges':        {i:'📦', c:'#64748b'}
+};
+const catOf = k => CAT[k] || CAT.Sonstiges;
+function weakE(e){ return !!e.secret && strength(e.secret) < 40 && !/^\d{4,6}$/.test(e.secret); }
+function avatar(e){ return el('span', {className:'av', textContent:(e.name.trim()[0] || '?').toUpperCase(), style:'--c:' + catOf(e.kind).c}); }
+function ageText(e){
+  if (!e.changed) return '';
+  const d = Math.floor((Date.now() - Date.parse(e.changed)) / 86400000);
+  return d <= 0 ? 'heute geändert' : d === 1 ? 'gestern geändert' : d < 60 ? 'vor ' + d + ' Tagen geändert' : 'vor ' + Math.round(d / 30) + ' Monaten geändert';
+}
 function entryCard(e){
-  const meta = [e.kind, e.unit].filter(Boolean).join(' · ');
-  const c = el('div', {className:'card'}, el('strong', {textContent:e.name}), overdue(e) ? el('span', {className:'badge', textContent:'Änderung fällig'}) : null, el('div', {className:'mut', textContent:meta}));
-  if (e.user) c.append(el('div', {}, el('span', {className:'mut', textContent:'Benutzer: '}), document.createTextNode(e.user), ' ', btn('📋', () => copy(e.user, 'Benutzername'))));
+  const m = catOf(e.kind);
+  const sub = [m.i + ' ' + e.kind, e.unit].filter(Boolean).join(' · ');
+  const c = el('div', {className:'card ecard', style:'--c:' + m.c},
+    el('div', {className:'head'}, avatar(e), el('div', {className:'t'},
+      el('strong', {textContent:e.name}),
+      overdue(e) ? el('span', {className:'badge', textContent:'Änderung fällig'}) : null,
+      weakE(e) ? el('span', {className:'badge weak', textContent:'schwach'}) : null,
+      el('div', {className:'mut', style:'font-size:13px', textContent:sub}))));
+  if (e.user) c.append(el('div', {className:'line'}, el('span', {className:'mut', textContent:'👤 '}), document.createTextNode(e.user), btn('📋', () => copy(e.user, 'Benutzername'))));
   if (e.secret) {
     const s = el('span', {className:'secret', textContent:'••••••••'});
-    c.append(el('div', {}, s, ' ', btn('👁️', () => { s.textContent = s.textContent === '••••••••' ? e.secret : '••••••••'; }), btn('📋', () => copy(e.secret, 'Passwort'))));
+    c.append(el('div', {className:'line'}, el('span', {className:'mut', textContent:'🔒 '}), s, btn('👁️', () => { s.textContent = s.textContent === '••••••••' ? e.secret : '••••••••'; }), btn('📋', () => copy(e.secret, 'Passwort'))));
   }
-  if (e.note) c.append(el('div', {className:'mut', textContent:e.note, style:'white-space:pre-wrap;margin-top:4px'}));
-  c.append(el('div', {style:'margin-top:6px'}, btn('✏️ Bearbeiten', () => edit(e)), btn('🗑️ Löschen', () => remove(e))));
+  if (e.note) c.append(el('div', {className:'mut', textContent:e.note, style:'white-space:pre-wrap;margin-top:6px'}));
+  const age = ageText(e);
+  if (age) c.append(el('small', {className:'mut', style:'display:block;margin-top:6px', textContent:'🕒 ' + age}));
+  c.append(el('div', {style:'margin-top:8px'}, btn('✏️ Bearbeiten', () => edit(e)), btn('🗑️ Löschen', () => remove(e))));
   return c;
 }
 async function remove(e){
@@ -373,42 +457,90 @@ async function remove(e){
   const old = entries; entries = entries.filter(x => x.id !== e.id);
   try { await save(); render(); msg('Gelöscht'); } catch { entries = old; msg('Speichern fehlgeschlagen'); }
 }
+let quick = null;   // Schnellfilter über die Kacheln: null | 'due' | 'weak'
+let sortBy = (() => { try { return localStorage.getItem('ki-tresor-sort') || 'az'; } catch { return 'az'; } })();
+let closed = (() => { try { return new Set(JSON.parse(localStorage.getItem('ki-tresor-closed') || '[]')); } catch { return new Set(); } })();
+function saveClosed(){ try { localStorage.setItem('ki-tresor-closed', JSON.stringify([...closed])); } catch {} }
+function greet(){
+  const h = new Date().getHours();
+  return (h < 5 ? 'Gute Nacht' : h < 11 ? 'Guten Morgen' : h < 17 ? 'Hallo' : h < 22 ? 'Guten Abend' : 'Gute Nacht') + ' 👋';
+}
+function sorter(){
+  const byName = (a, b) => a.name.localeCompare(b.name, 'de');
+  const t = e => e.changed ? Date.parse(e.changed) : null;
+  switch (sortBy) {
+    case 'za':  return (a, b) => byName(b, a);
+    case 'due': return (a, b) => (overdue(b) - overdue(a)) || (weakE(b) - weakE(a)) || byName(a, b);
+    case 'new': return (a, b) => ((t(b) ?? -Infinity) - (t(a) ?? -Infinity)) || byName(a, b);
+    case 'old': return (a, b) => ((t(a) ?? Infinity) - (t(b) ?? Infinity)) || byName(a, b);
+    default:    return byName;
+  }
+}
+function tile(icon, n, text, q){
+  const b = el('button', {type:'button', className:'tile' + (q && n ? ' warn' : '') + (q && quick === q ? ' on' : '')}, el('b', {textContent:String(n)}), el('span', {textContent:icon + ' ' + text}));
+  b.onclick = () => { quick = q && quick !== q ? q : null; render(); };
+  return b;
+}
 function render(){
   const q = $('search').value.toLowerCase().trim();
+  const due = entries.filter(overdue), weak = entries.filter(weakE);
+  $('hello').textContent = demo ? 'Demo-Tresor 👀' : greet();
+  $('stats').replaceChildren(tile('🗂️', entries.length, 'Einträge', null), tile('⏰', due.length, 'Fällig', 'due'), tile('🛡️', weak.length, 'Schwach', 'weak'));
   $('cats').replaceChildren(...['Alle', ...CATS].map(c => {
     const n = entries.filter(e => c === 'Alle' || e.kind === c).length;
-    const b = btn(c + ' ' + n, () => { filter = c; render(); }, filter === c ? 'on' : '');
+    if (c !== 'Alle' && !n && filter !== c) return null;
+    const b = el('button', {type:'button', className:filter === c ? 'on' : '', style:c === 'Alle' ? '' : '--c:' + catOf(c).c}, (c === 'Alle' ? '✨ ' : catOf(c).i + ' ') + c, el('i', {textContent:String(n)}));
+    b.onclick = () => { filter = c; render(); };
     return b;
-  }));
-  const due = entries.filter(overdue).length;
-  $('due').textContent = entries.length + (entries.length === 1 ? ' Eintrag' : ' Einträge') + (due ? ' · ⚠️ ' + due + ' Passwortänderung' + (due > 1 ? 'en' : '') + ' fällig' : '');
+  }).filter(Boolean));
   const list = entries
-    .filter(e => (filter === 'Alle' || e.kind === filter) && [e.name, e.kind, e.user, e.unit, e.note].join(' ').toLowerCase().includes(q))
-    .sort((a, b) => a.name.localeCompare(b.name, 'de'));
-  $('viewBtn').textContent = view === 'index' ? '🗂️ Karten' : '📑 Verzeichnis';
+    .filter(e => (filter === 'Alle' || e.kind === filter)
+      && (quick !== 'due' || overdue(e)) && (quick !== 'weak' || weakE(e))
+      && [e.name, e.kind, e.user, e.unit, e.note].join(' ').toLowerCase().includes(q))
+    .sort(sorter());
+  $('sortBy').value = sortBy;
+  $('viewBtn').textContent = view === 'index' ? '🗂️ Karten' : '📑 Liste';
+  const groups = CATS.filter(c => list.some(e => (CATS.includes(e.kind) ? e.kind : 'Sonstiges') === c));
+  $('foldBtn').hidden = !(view === 'index' && groups.length > 1);
   if (view === 'index' && list.length) {
-    // Inhaltsverzeichnis: nach Kategorie gruppiert, A–Z, antippen klappt den Eintrag auf
-    const box = el('div', {className:'idx'});
-    const letters = [...new Set(list.map(e => e.name[0].toUpperCase()))].sort((a, b) => a.localeCompare(b, 'de'));
-    if (list.length > 12) box.append(el('div', {className:'az'}, ...CATS.filter(c => list.some(e => e.kind === c)).map(c => btn(c, () => document.getElementById('sec-' + CATS.indexOf(c))?.scrollIntoView({behavior:'smooth'}), ''))));
-    for (const c of CATS) {
-      const items = list.filter(e => e.kind === c);
-      if (!items.length) continue;
-      box.append(el('h3', {id:'sec-' + CATS.indexOf(c)}, el('span', {textContent:c}), el('span', {className:'mut', textContent:String(items.length)})));
+    // Nach Kategorie gruppiert, Gruppen auf-/zuklappbar; Eintrag antippen klappt die Details auf
+    const box = el('div');
+    const open = !!q || !!quick;   // bei Suche/Schnellfilter alles aufklappen
+    groups.forEach((c, gi) => {
+      const m = catOf(c), items = list.filter(e => (CATS.includes(e.kind) ? e.kind : 'Sonstiges') === c);
+      const wrap = el('div', {className:'items'});
+      const g = el('div', {className:'grp' + (!open && closed.has(c) ? ' closed' : ''), style:'--c:' + m.c + ';--d:' + (gi * 0.05) + 's'});
+      const h = el('h3', {}, el('span', {textContent:m.i}), el('span', {textContent:c}), el('span', {className:'n', textContent:String(items.length)}), el('span', {className:'chev', textContent:'▾'}));
+      h.onclick = () => { g.classList.toggle('closed'); if (g.classList.contains('closed')) closed.add(c); else closed.delete(c); saveClosed(); };
       for (const e of items) {
-        const row = el('div', {className:'it'}, el('span', {textContent:(overdue(e) ? '⚠️ ' : '') + e.name}), el('small', {className:'mut', textContent:e.unit || e.user || ''}));
+        const sub = [e.unit, e.user].filter(Boolean).join(' · ') || ageText(e) || '—';
+        const row = el('div', {className:'it'}, avatar(e),
+          el('div', {className:'t'}, el('div', {textContent:e.name}), el('small', {className:'mut', textContent:sub})),
+          overdue(e) ? el('span', {className:'badge', textContent:'fällig'}) : weakE(e) ? el('span', {className:'badge weak', textContent:'schwach'}) : null,
+          el('span', {className:'arr', textContent:'›'}));
         let card = null;
         row.onclick = () => { if (card) { card.remove(); card = null; row.classList.remove('open'); } else { card = entryCard(e); row.after(card); row.classList.add('open'); } };
-        box.append(row);
+        wrap.append(row);
       }
-    }
+      g.append(h, wrap); box.append(g);
+    });
     $('results').replaceChildren(box);
-  } else $('results').replaceChildren(...list.map(entryCard));
-  if (!list.length) $('results').append(el('p', {className:'mut', textContent: entries.length ? 'Keine Treffer.' : 'Noch keine Einträge. Tippe auf „+ Neuer Eintrag“ oder übernimm deine Liste:'}));
-  if (!entries.length) $('results').append(btn('📥 Liste übernehmen (tresor-import.json)', () => $('plainImport').click(), ''));
+  } else $('results').replaceChildren(...list.map((e, i) => { const c = entryCard(e); c.style.setProperty('--d', Math.min(i, 12) * 0.03 + 's'); return c; }));
+  if (!list.length) {
+    const none = !entries.length;
+    $('results').append(el('div', {className:'empty'}, el('div', {textContent:none ? '🗝️' : quick ? '🎉' : '🔍'}),
+      el('p', {className:'mut', textContent:none ? 'Noch keine Einträge. Tippe auf „＋ Neuer Eintrag“ oder übernimm deine Liste:' : quick ? 'Alles im grünen Bereich – nichts gefunden.' : 'Keine Treffer.'})));
+    if (none) $('results').append(btn('📥 Liste übernehmen (tresor-import.json)', () => $('plainImport').click(), ''));
+  }
 }
 $('search').oninput = render;
+$('sortBy').onchange = () => { sortBy = $('sortBy').value; try { localStorage.setItem('ki-tresor-sort', sortBy); } catch {} render(); };
 $('viewBtn').onclick = () => { view = view === 'index' ? 'cards' : 'index'; try { localStorage.setItem('ki-tresor-view', view); } catch {} render(); };
+$('foldBtn').onclick = () => {
+  const all = CATS.filter(c => entries.some(e => e.kind === c));
+  if (all.every(c => closed.has(c))) closed.clear(); else for (const c of all) closed.add(c);
+  saveClosed(); render();
+};
 
 /* ===== Editor ===== */
 for (const c of CATS) $('kind').append(el('option', {textContent:c}));
