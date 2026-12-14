@@ -152,7 +152,7 @@ button.rec,#talk:active{background:linear-gradient(135deg,#dc2626,#f43f5e)!impor
 <body>
 <div id="shield" hidden>🔒</div>
 <main>
-  <header class="top"><img src="icon-192.png" alt=""><div><h1>KI-Tresor</h1><small>Version 2.5 · AES-256 auf deinem Gerät</small></div></header>
+  <header class="top"><img src="icon-192.png" alt=""><div><h1>KI-Tresor</h1><small>Version 2.6 · AES-256 auf deinem Gerät</small></div></header>
   <p id="status" role="status"></p>
 
   <!-- ANMELDUNG -->
@@ -220,6 +220,18 @@ button.rec,#talk:active{background:linear-gradient(135deg,#dc2626,#f43f5e)!impor
       <button id="changePw">Passwort ändern</button>
     </div>
 
+    <h2>👤 Mein Profil</h2>
+    <div class="card">
+      <small>Damit der Sprach-Assistent deinen Namen richtig schreibt und „mein Name“, „meine Adresse“, „mein Geburtsort“ … versteht. Wird nur verschlüsselt in deinem Tresor gespeichert – nie online, nie an die KI.</small>
+      <label>Vor- und Nachname<input id="pfName" autocomplete="off"></label>
+      <label>Straße und Hausnummer<input id="pfStreet" autocomplete="off"></label>
+      <div class="row"><label>PLZ<input id="pfZip" inputmode="numeric" autocomplete="off"></label><label style="flex:2">Ort<input id="pfCity" autocomplete="off"></label></div>
+      <div class="row"><label>Alter<input id="pfAge" type="number" min="0" max="130"></label><label>Geschlecht<select id="pfGender"><option value="">–</option><option>männlich</option><option>weiblich</option><option>divers</option></select></label></div>
+      <label>Geburtsdatum (optional – dann rechnet sich das Alter selbst)<input id="pfBirthday" type="date"></label>
+      <label>Geburtsort<input id="pfBirthplace" autocomplete="off"></label>
+      <button id="pfSave">Profil speichern</button>
+    </div>
+
     <h2>⏱️ Automatische Sperre</h2>
     <div class="card">
       <select id="lockMin">
@@ -284,7 +296,7 @@ button.rec,#talk:active{background:linear-gradient(135deg,#dc2626,#f43f5e)!impor
     <div id="vMain">
       <div class="orbwrap"><div class="orb" id="vOrb">🎤</div></div>
       <p id="vState" class="vstate"></p>
-      <div class="vex">Sag z. B.: <b>„Laptop – Benutzer max2000 – Passwort fünf mal die neun“</b><br><small>Zahlen &amp; Zeichen: „fünf mal die neun“ = 99999 · „groß A“ = A · „Ausrufezeichen“ = ! · „Punkt“ = . · „at“ = @</small></div>
+      <div class="vex">Sag z. B.: <b>„Laptop – Benutzer max2000 – Passwort fünf mal die neun“</b><br><small>Zahlen &amp; Zeichen: „fünf mal die neun“ = 99999 · „groß A“ = A · „Ausrufezeichen“ = ! · „Punkt“ = . · „at“ = @<br>„mein Name“, „meine Adresse“ … setze ich aus 👤 Mein Profil ein</small></div>
       <textarea id="vText" rows="2" placeholder="Hier erscheint, was ich verstehe …" autocomplete="off" autocapitalize="off" spellcheck="false"></textarea>
       <div id="vFields" class="vfields"></div>
       <div class="meter"><i id="vTimer"></i></div>
@@ -314,7 +326,7 @@ const STORE = 'ki-tresor-v1';           // gleicher Speicherplatz wie Version 1 
 const ITER = 600000;
 const CATS = ['Programme','Tankkarten','Kontakte','Kostenstellen','Schlüssel & Codes','Sonstiges'];
 const FIELDS = ['name','kind','user','secret','unit','note','changed','days'];
-const DEFAULT_SETTINGS = {lockMin:2, aiKey:'', aiModel:'gemini-2.5-flash', aiNames:false};
+const DEFAULT_SETTINGS = {lockMin:2, aiKey:'', aiModel:'gemini-2.5-flash', aiNames:false, profile:{}};
 const enc = new TextEncoder(), dec = new TextDecoder();
 const b64 = a => { const u = new Uint8Array(a); let s = ''; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode(...u.subarray(i, i + 0x8000)); return btoa(s); };
 const un64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
@@ -433,7 +445,7 @@ function lock(){
   clearTimeout(idleTimer); closeVoice(); $('talk').hidden = true;
   key = null; salt = null; entries = []; settings = {...DEFAULT_SETTINGS}; demo = false; editing = null; aiHistory = [];
   $('form').reset(); $('results').replaceChildren(); $('chat').replaceChildren(); $('search').value = '';
-  for (const id of ['curPw','newPw','newPw2','aiKey','ask']) $(id).value = '';
+  for (const id of ['curPw','newPw','newPw2','aiKey','ask','pfName','pfStreet','pfZip','pfCity','pfAge','pfGender','pfBirthday','pfBirthplace']) $(id).value = '';
   for (const s of ['vault','assistant','settings','editor']) $(s).hidden = true;
   $('nav').hidden = true; $('login').hidden = false; $('shield').hidden = true;
   intro(); msg('Gesperrt');
@@ -680,6 +692,8 @@ function localAnswer(q){
     const lines = CATS.map(c => [c, entries.filter(e => e.kind === c).length]).filter(x => x[1]).map(([c, n]) => '• ' + c + ': ' + n);
     return {text:'Du hast ' + entries.length + (entries.length === 1 ? ' Eintrag' : ' Einträge') + (lines.length ? ':\n' + lines.join('\n') : '.')};
   }
+  const pAns = profileAnswer(t);
+  if (pAns) return pAns;
   const pNew = parseSave(q);
   if (pNew) return {text:'Ich öffne das Formular für „' + (pNew.name || 'Neuer Eintrag') + '“ (Kategorie: ' + pNew.kind + '). Tipp: Per 🎤 Spracheingabe speichere ich solche Einträge direkt.', action:() => edit(null, pNew)};
   const ws = words(t);
@@ -732,7 +746,72 @@ function spoken(tokens, compact){
   }
   return compact ? out.join('') : out.join(' ').replace(/\s+([.,!?])/g, '$1');
 }
+/* ===== Mein Profil: richtige Schreibweise + „mein Name“, „meine Adresse“ … ===== */
+const PF = {pfName:'name', pfStreet:'street', pfZip:'zip', pfCity:'city', pfAge:'age', pfGender:'gender', pfBirthday:'birthday', pfBirthplace:'birthplace'};
+const prof = () => settings.profile || {};
+function myAddress(){ const p = prof(); return [p.street, [p.zip, p.city].filter(Boolean).join(' ')].filter(Boolean).join(', '); }
+function myAge(){
+  const p = prof();
+  if (p.birthday) { const b = new Date(p.birthday), n = new Date(); let a = n.getFullYear() - b.getFullYear(); if (n.getMonth() < b.getMonth() || (n.getMonth() === b.getMonth() && n.getDate() < b.getDate())) a--; return String(a); }
+  return p.age ? String(p.age) : '';
+}
+function myBirthday(){ const d = prof().birthday; return d ? d.split('-').reverse().join('.') : ''; }
+const norm = w => w.toLowerCase().replace(/ä/g, 'a').replace(/ö/g, 'o').replace(/ü/g, 'u').replace(/ß/g, 'ss').replace(/[^a-z0-9]/g, '');
+function lev(a, b){
+  if (Math.abs(a.length - b.length) > 1) return 9;
+  const d = Array.from({length:a.length + 1}, (_, i) => [i]);
+  for (let j = 1; j <= b.length; j++) d[0][j] = j;
+  for (let i = 1; i <= a.length; i++) for (let j = 1; j <= b.length; j++) d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+  return d[a.length][b.length];
+}
+const END = '(?=[\\s.,;:!?]|$)';
+function personalize(t){
+  const p = prof(); if (!t) return t;
+  // 1) Abkürzungen aus dem Profil einsetzen
+  const short = [
+    ['mein(?:en)?\\s+(?:vollständigen\\s+|ganzen\\s+|vollen\\s+)?(?:namen?|vor-?\\s*und\\s+nachnamen?)', p.name],
+    ['meine\\s+(?:haus|wohn|privat)?(?:adresse|anschrift)', myAddress()],
+    ['meine\\s+(?:straße|strasse|hausnummer)', p.street],
+    ['meine\\s+(?:postleitzahl|plz)', p.zip],
+    ['mein(?:en)?\\s+(?:wohnort|ort)', p.city],
+    ['mein(?:en)?\\s+geburtsort', p.birthplace],
+    ['mein(?:en)?\\s+(?:geburtstag|geburtsdatum)', myBirthday()],
+    ['mein\\s+alter', myAge()]
+  ];
+  for (const [re, val] of short) if (val) t = t.replace(new RegExp('(^|\\s)' + re + END, 'gi'), (m, pre) => pre + val);
+  // 2) Schreibweise korrigieren: falsch erkannte Namen (z. B. getrennt oder ohne Umlaut) → Schreibweise aus dem Profil
+  const known = [...new Set([p.name, p.street, p.city, p.birthplace].filter(Boolean).join(' ').split(/[\s,]+/).filter(w => w.length >= 3 && !/^\d+$/.test(w)))];
+  if (!known.length) return t;
+  const toks = t.split(/\s+/).filter(Boolean), out = [];
+  for (let i = 0; i < toks.length;) {
+    let hit = null;
+    for (let k = Math.min(3, toks.length - i); k >= 1 && !hit; k--) {
+      const joined = norm(toks.slice(i, i + k).join(''));
+      if (joined.length < 3 || /^\d+$/.test(joined)) continue;
+      const w = known.find(w => { const n = norm(w); return n === joined || (n.length >= 5 && joined.length >= 4 && lev(n, joined) <= 1); });
+      if (w) hit = [w, k];
+    }
+    if (hit) { const tail = (toks[i + hit[1] - 1].match(/[.,;:!?]+$/) || [''])[0]; out.push(hit[0] + tail); i += hit[1]; }
+    else out.push(toks[i++]);
+  }
+  return out.join(' ');
+}
+function profileAnswer(t){
+  const p = prof(), has = Object.values(p).some(Boolean);
+  const ask = /wie hei(ß|ss)e ich|wer bin ich|wie (ist|lautet) mein(e)?\b|wo wohne ich|wie alt bin ich|wo (bin|wurde) ich geboren|wann (bin|wurde) ich geboren|mein(e)? (profil|adresse|anschrift|postleitzahl|plz|geburtsort)\??$/.test(t);
+  if (!ask) return null;
+  if (!has) return {text:'Ich kenne dein Profil noch nicht. Trag es unter ⚙️ Einstellungen → 👤 Mein Profil ein.'};
+  if (/hei(ß|ss)e|name/.test(t) && p.name) return {text:'Du heißt ' + p.name + '.'};
+  if (/alt\b|alter/.test(t) && myAge()) return {text:'Du bist ' + myAge() + ' Jahre alt.'};
+  if (/geboren|geburt/.test(t)) return {text:[p.birthplace && 'Du bist in ' + p.birthplace + ' geboren', myBirthday() && 'am ' + myBirthday()].filter(Boolean).join(' ') + '.'};
+  if (/postleitzahl|plz/.test(t) && p.zip) return {text:'Deine Postleitzahl ist ' + p.zip + '.'};
+  if (/adresse|anschrift|wohne/.test(t) && myAddress()) return {text:'Deine Adresse:\n' + (p.name ? p.name + '\n' : '') + [p.street, [p.zip, p.city].filter(Boolean).join(' ')].filter(Boolean).join('\n')};
+  return {text:'👤 Dein Profil:\n' + [p.name && '• Name: ' + p.name, myAddress() && '• Adresse: ' + myAddress(), myAge() && '• Alter: ' + myAge(), p.gender && '• Geschlecht: ' + p.gender, myBirthday() && '• Geburtstag: ' + myBirthday(), p.birthplace && '• Geburtsort: ' + p.birthplace].filter(Boolean).join('\n')};
+}
+const profileValues = () => { const p = prof(); return [p.name, myAddress(), p.street, p.city, p.birthplace].filter(Boolean); };
+
 function parseSave(q, free = false){
+  q = personalize(q);
   const m = q.trim().replace(/[.!]+$/, '').match(/^(?:hey\s+|hallo\s+|ok\s+)?(?:tresor[,\s]+)?(?:bitte\s+)?(?:speicher(?:e|n)?|sichere|merk(?:e)?(?:\s+dir)?|notier(?:e)?|neuer?n?\s+eintrag|eintrag\s+(?:anlegen|erstellen)|leg(?:e)?(?:\s+bitte)?(?:\s+einen?)?(?:\s+neuen?)?(?:\s+eintrag)?(?:\s+an)?|trag(?:e)?(?:\s+bitte)?(?:\s+ein)?|füge?(?:\s+hinzu)?)(?=[\s:,]|$)(?:\s*bitte)?[:,]?\s*(.*)$/i);
   if (!m && !free) return null;
   const body = m ? m[1] : q.trim().replace(/[.!]+$/, '');
@@ -758,7 +837,7 @@ function parseSave(q, free = false){
   return {
     name: name ? name[0].toUpperCase() + name.slice(1) : '',
     kind, kindExplicit: !!kindHit,
-    user: spoken(seg.user, kind !== 'Kontakte'),
+    user: (u => kind === 'Kontakte' || profileValues().some(v => u.includes(v)) ? u : spoken(seg.user, true))(spoken(seg.user, false)),
     secret: spoken(seg.secret, true),
     unit: spoken(seg.unit, false),
     note: seg.note.join(' '),
@@ -967,9 +1046,15 @@ $('talk').onclick = openVoice;
 
 /* ===== Einstellungen ===== */
 function loadSettingsForm(){
+  for (const [id, f] of Object.entries(PF)) $(id).value = prof()[f] || '';
   $('lockMin').value = String(settings.lockMin || 2);
   $('aiKey').value = settings.aiKey || ''; $('aiModel').value = settings.aiModel || 'gemini-2.5-flash'; $('aiNames').checked = !!settings.aiNames;
 }
+$('pfSave').onclick = async () => {
+  const before = settings.profile;
+  settings.profile = Object.fromEntries(Object.entries(PF).map(([id, f]) => [f, $(id).value.trim()]));
+  try { await save(); msg('✅ Profil gespeichert'); } catch { settings.profile = before; msg('Speichern fehlgeschlagen'); }
+};
 $('lockMin').onchange = async () => { settings.lockMin = Number($('lockMin').value); try { await save(); touch(); msg('Gespeichert'); } catch { msg('Speichern fehlgeschlagen'); } };
 $('aiSave').onclick = async () => {
   settings.aiKey = $('aiKey').value.trim(); settings.aiModel = $('aiModel').value.trim() || 'gemini-2.5-flash'; settings.aiNames = $('aiNames').checked;
