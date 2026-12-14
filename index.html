@@ -178,7 +178,7 @@ button.rec,#talk:active{background:linear-gradient(135deg,#dc2626,#f43f5e)!impor
 <div id="shield" hidden>🔒</div>
 <div id="ptr" aria-hidden="true"><span>↻</span></div>
 <main>
-  <header class="top"><img src="icon-192.png" alt=""><div><h1>KI-Tresor</h1><small id="appVer">Version 3.1 · AES-256 auf deinem Gerät</small></div></header>
+  <header class="top"><img src="icon-192.png" alt=""><div><h1>KI-Tresor</h1><small id="appVer">Version 3.2 · AES-256 auf deinem Gerät</small></div></header>
   <p id="status" role="status"></p>
 
   <!-- ANMELDUNG -->
@@ -283,7 +283,7 @@ button.rec,#talk:active{background:linear-gradient(135deg,#dc2626,#f43f5e)!impor
       <small>Der Assistent funktioniert auch ohne Internet. Mit einem kostenlosen Gemini-Schlüssel aus Google AI Studio beantwortet er zusätzlich allgemeine Fragen. <b>Passwörter, Benutzernamen und Notizen werden nie gesendet.</b> Der Schlüssel wird verschlüsselt im Tresor gespeichert.</small>
       <div class="row" style="align-items:center"><input id="aiKey" type="password" placeholder="Gemini-API-Schlüssel (AIza…)" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" style="flex:3"><button type="button" id="aiPaste" class="sec" style="flex:1.3">📋 Einfügen</button></div>
       <small id="aiKeyInfo"></small>
-      <input id="aiModel" placeholder="Modell" value="gemini-2.5-flash">
+      <input id="aiModel" placeholder="Modell" value="gemini-3.5-flash">
       <label class="chk"><input id="aiNames" type="checkbox"><span>Namen &amp; Kategorien der Einträge mitsenden, damit die KI Fragen zu deinem Tresor beantworten kann</span></label>
       <div class="row"><button id="aiSave">Speichern &amp; testen</button><button id="aiTest" class="sec">Nur testen</button></div>
       <div id="aiResult" class="airesult" hidden></div>
@@ -369,7 +369,7 @@ const STORE = 'ki-tresor-v1';           // gleicher Speicherplatz wie Version 1 
 const ITER = 600000;
 const CATS = ['Programme','Tankkarten','Kontakte','Kostenstellen','Schlüssel & Codes','Sonstiges'];
 const FIELDS = ['name','kind','user','secret','unit','note','changed','days'];
-const DEFAULT_SETTINGS = {lockMin:2, aiKey:'', aiModel:'gemini-2.5-flash', aiNames:false, profile:{}};
+const DEFAULT_SETTINGS = {lockMin:2, aiKey:'', aiModel:'gemini-3.5-flash', aiNames:false, profile:{}};
 const enc = new TextEncoder(), dec = new TextDecoder();
 const b64 = a => { const u = new Uint8Array(a); let s = ''; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode(...u.subarray(i, i + 0x8000)); return btoa(s); };
 const un64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
@@ -1135,7 +1135,7 @@ async function askAI(q){
   aiHistory = aiHistory.slice(-10);
   try {
     const {text, model} = await geminiCall(sys, aiHistory);
-    if (model !== (settings.aiModel || 'gemini-2.5-flash')) aiSwitched = model;
+    if (model !== (settings.aiModel || 'gemini-3.5-flash')) aiSwitched = model;
     aiHistory.push({role:'model', parts:[{text}]});
     return text;
   } catch (e) { aiHistory.pop(); throw e; }
@@ -1143,9 +1143,9 @@ async function askAI(q){
 /* Verbindung zu Gemini – mit Ausweichwegen:
    1) Schlüssel im Header, 2) falls der Browser das blockiert: Schlüssel in der Adresse,
    3) falls das Modell fehlt oder kein Kontingent hat: andere kostenlose Modelle probieren */
-const AI_MODELS = ['gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-3.5-flash', 'gemini-3.1-flash-lite'];
+const AI_MODELS = ['gemini-3.5-flash', 'gemini-3.1-flash-lite', 'gemini-2.5-flash', 'gemini-2.5-flash-lite'];
 let aiSwitched = null, aiLastVariant = '';
-const cleanKey = v => String(v || '').replace(/[^A-Za-z0-9_\-]/g, '');
+const cleanKey = v => String(v || '').replace(/[^A-Za-z0-9_.\-]/g, '');   // Punkt erlaubt: neue Schlüssel „AQ.…“
 async function geminiOnce(model, body, viaUrl){
   const ctrl = new AbortController(), to = setTimeout(() => ctrl.abort(), 30000);
   const k = cleanKey(settings.aiKey);
@@ -1162,7 +1162,7 @@ async function geminiOnce(model, body, viaUrl){
 }
 async function geminiCall(sys, contents){
   const body = JSON.stringify({systemInstruction:{parts:[{text:sys}]}, contents, generationConfig:{maxOutputTokens:2048}});
-  const first = settings.aiModel || 'gemini-2.5-flash';
+  const first = settings.aiModel || 'gemini-3.5-flash';
   const models = [first, ...AI_MODELS.filter(m => m !== first)];
   let lastErr = null, viaUrl = false;
   for (const model of models) {
@@ -1175,7 +1175,8 @@ async function geminiCall(sys, contents){
         catch (e2) { lastErr = e2; if (e2.name === 'TypeError' || e2.name === 'AbortError') throw e2; }
       }
       const m = String(lastErr.message);
-      const tryNext = lastErr.status === 404 || /not found|not supported|limit: ?0|free.?tier/i.test(m) || (lastErr.status === 429 && /limit: ?0/i.test(m));
+      // Modell fehlt / kein Zugriff für dieses Projekt / kein freies Kontingent → nächstes Modell
+      const tryNext = lastErr.status === 404 || ((lastErr.status === 401 || lastErr.status === 403) && !/api key not valid/i.test(m)) || /not found|not supported|limit: ?0|free.?tier|access_token_type_unsupported/i.test(m);
       if (!tryNext) throw lastErr;
     }
   }
@@ -1236,7 +1237,7 @@ function loadSettingsForm(){
   $('changePw').textContent = noPw ? 'Passwort festlegen' : 'Passwort ändern';
   for (const [id, f] of Object.entries(PF)) $(id).value = prof()[f] || '';
   $('lockMin').value = String(settings.lockMin || 2);
-  $('aiKey').value = settings.aiKey || ''; keyInfo(); $('aiModel').value = settings.aiModel || 'gemini-2.5-flash'; $('aiNames').checked = !!settings.aiNames;
+  $('aiKey').value = settings.aiKey || ''; keyInfo(); $('aiModel').value = settings.aiModel || 'gemini-3.5-flash'; $('aiNames').checked = !!settings.aiNames;
 }
 $('pfSave').onclick = async () => {
   const before = settings.profile;
@@ -1247,9 +1248,9 @@ $('lockMin').onchange = async () => { settings.lockMin = Number($('lockMin').val
 function keyInfo(){
   const raw = $('aiKey').value, k = cleanKey(raw), box = $('aiKeyInfo');
   if (!raw) { box.textContent = ''; return; }
-  const good = /^AIza[0-9A-Za-z_\-]{35}$/.test(k);
+  const good = /^AIza[0-9A-Za-z_\-]{35}$/.test(k) || /^AQ\.[0-9A-Za-z_.\-]{20,}$/.test(k);
   box.style.color = good ? 'var(--green)' : 'var(--gold)';
-  box.textContent = (good ? '🔑 ' : '⚠️ ') + k.slice(0, 4) + '…' + k.slice(-4) + ' · ' + k.length + ' Zeichen' + (good ? ' ✓ sieht richtig aus' : ' – ein Gemini-Schlüssel beginnt mit „AIza“ und hat 39 Zeichen') + (k !== raw.trim() ? ' (unsichtbare Zeichen entfernt)' : '');
+  box.textContent = (good ? '🔑 ' : '⚠️ ') + k.slice(0, 4) + '…' + k.slice(-4) + ' · ' + k.length + ' Zeichen' + (good ? ' ✓ sieht richtig aus' : ' – ein Gemini-Schlüssel beginnt mit „AQ.“ oder „AIza“') + (k !== raw.trim() ? ' (unsichtbare Zeichen entfernt)' : '');
 }
 $('aiKey').addEventListener('input', keyInfo);
 $('aiPaste').onclick = async () => {
@@ -1260,8 +1261,9 @@ function aiError(e){
   const m = String(e && (e.message || e) || '');
   if (e && e.name === 'AbortError') return 'Zeitüberschreitung – Google hat nicht rechtzeitig geantwortet. Bitte nochmal versuchen.';
   if (/failed to fetch|load failed|networkerror|network/i.test(m)) return 'Keine Verbindung zu Google – bitte Internet prüfen.';
+  if (/access_token_type_unsupported|unauthenticated|invalid authentication/i.test(m)) return 'Google lehnt den Schlüssel für alle Modelle ab. Bitte in AI Studio einen neuen Schlüssel erstellen, komplett kopieren und einfügen.';
   if (/api key not valid|api_key_invalid|invalid api key|permission_denied|unregistered callers/i.test(m)) return 'Der Schlüssel ist ungültig. Bitte in AI Studio nochmal komplett kopieren (ohne Leerzeichen) und einfügen.';
-  if (/not found|is not supported|unknown model|404/i.test(m)) return 'Das Modell gibt es so nicht. Trag im Feld „Modell“ gemini-2.5-flash ein.';
+  if (/not found|is not supported|unknown model|404/i.test(m)) return 'Das Modell gibt es so nicht. Trag im Feld „Modell“ gemini-3.5-flash ein.';
   if (/quota|resource_exhausted|429|rate/i.test(m)) return 'Limit erreicht (kostenloser Tarif). Bitte etwas warten und später nochmal.';
   if (/location|country|region|not available/i.test(m)) return 'Der kostenlose Tarif ist hier nicht verfügbar – in AI Studio müsste ein Zahlungskonto hinterlegt werden.';
   return 'Unbekannter Fehler.';
@@ -1272,7 +1274,7 @@ function aiShow(kind, text, detail){
 }
 async function testAI(){
   const prev = {...settings};
-  settings.aiKey = cleanKey($('aiKey').value); settings.aiModel = $('aiModel').value.trim() || 'gemini-2.5-flash';
+  settings.aiKey = cleanKey($('aiKey').value); settings.aiModel = $('aiModel').value.trim() || 'gemini-3.5-flash';
   if (!settings.aiKey) { settings = prev; aiShow('err', '❌ Kein Schlüssel eingetragen.'); return; }
   $('aiTest').disabled = $('aiSave').disabled = true;
   aiShow('wait', '⏳ Teste die Verbindung zu Gemini …');
@@ -1287,7 +1289,7 @@ async function testAI(){
   finally { aiHistory = hist; settings = prev; $('aiTest').disabled = $('aiSave').disabled = false; }
 }
 $('aiSave').onclick = async () => {
-  settings.aiKey = cleanKey($('aiKey').value); $('aiKey').value = settings.aiKey; settings.aiModel = $('aiModel').value.trim() || 'gemini-2.5-flash'; settings.aiNames = $('aiNames').checked;
+  settings.aiKey = cleanKey($('aiKey').value); $('aiKey').value = settings.aiKey; settings.aiModel = $('aiModel').value.trim() || 'gemini-3.5-flash'; settings.aiNames = $('aiNames').checked;
   try { await save(); updateAiMode(); } catch { aiShow('err', '❌ Speichern fehlgeschlagen'); return; }
   if (!settings.aiKey) { aiShow('ok', 'Online-KI ausgeschaltet – der Assistent arbeitet nur offline.'); return; }
   await testAI();
