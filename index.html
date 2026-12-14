@@ -156,14 +156,23 @@ button.rec,#talk:active{background:linear-gradient(135deg,#dc2626,#f43f5e)!impor
 .vf .vpen{font-size:14px;opacity:.55}
 .vf.edit input,.vf.edit select{margin:2px 0 0;padding:9px 10px;font-size:17px;background:#0a1020}
 .vf .vok{width:auto;margin:0;padding:10px 14px;font-size:18px;border-radius:12px}
+#ptr{position:fixed;left:50%;top:calc(env(safe-area-inset-top) - 46px);width:42px;height:42px;margin-left:-21px;z-index:70;border-radius:50%;background:var(--card2);border:1px solid var(--line);display:flex;align-items:center;justify-content:center;font-size:22px;font-weight:700;color:var(--mut);opacity:0;pointer-events:none;box-shadow:0 8px 20px -8px #000}
+#ptr.back{transition:transform .3s,opacity .3s}
+#ptr.ready{color:#fff;background:var(--grad);border-color:transparent}
+#ptr.spin span{animation:spin .8s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+.seg{display:flex;gap:6px;margin:4px 0 6px}
+.seg button{margin:0;background:var(--card2);border:1px solid var(--line);box-shadow:none;font-weight:600}
+.seg button.on{background:var(--grad);border-color:transparent;box-shadow:0 6px 18px -8px #6366f1aa}
 .empty{text-align:center;padding:30px 10px}
 .empty div{font-size:48px;animation:pop .5s ease both}
 </style>
 </head>
 <body>
 <div id="shield" hidden>🔒</div>
+<div id="ptr" aria-hidden="true"><span>↻</span></div>
 <main>
-  <header class="top"><img src="icon-192.png" alt=""><div><h1>KI-Tresor</h1><small>Version 2.8 · AES-256 auf deinem Gerät</small></div></header>
+  <header class="top"><img src="icon-192.png" alt=""><div><h1>KI-Tresor</h1><small id="appVer">Version 2.9 · AES-256 auf deinem Gerät</small></div></header>
   <p id="status" role="status"></p>
 
   <!-- ANMELDUNG -->
@@ -171,6 +180,8 @@ button.rec,#talk:active{background:linear-gradient(135deg,#dc2626,#f43f5e)!impor
     <div class="hero"><div class="lockicon">🔐</div><p class="mut">Deine Passwörter. Sicher. Sortiert.</p></div>
     <div class="card">
       <p id="intro" style="margin-top:0"></p>
+      <div id="modePick" class="seg" hidden><button type="button" id="mPw" class="on">🔑 Mit Passwort</button><button type="button" id="mNo">🔓 Ohne Passwort</button></div>
+      <p id="noPwWarn" class="banner" hidden>⚠️ Ohne Passwort öffnet sich der Tresor sofort – jeder mit deinem entsperrten Handy kommt hinein. Du kannst später jederzeit unter ⚙️ Einstellungen ein Passwort festlegen.</p>
       <input id="pw" type="password" autocomplete="current-password" placeholder="Master-Passwort" enterkeyhint="go">
       <input id="pw2" type="password" autocomplete="new-password" placeholder="Master-Passwort wiederholen" hidden>
       <div class="meter" id="pwMeterBox" hidden><i id="pwMeter"></i></div>
@@ -222,13 +233,20 @@ button.rec,#talk:active{background:linear-gradient(135deg,#dc2626,#f43f5e)!impor
 
   <!-- EINSTELLUNGEN -->
   <section id="settings" hidden>
-    <h2>🔑 Master-Passwort ändern</h2>
+    <h2 id="pwTitle">🔑 Master-Passwort ändern</h2>
     <div class="card">
+      <small id="pwInfo" hidden>Dein Tresor öffnet sich zurzeit <b>ohne Passwort</b>. Hier kannst du eines festlegen.</small>
       <input id="curPw" type="password" placeholder="Aktuelles Passwort / PIN" autocomplete="current-password">
       <input id="newPw" type="password" placeholder="Neues Master-Passwort (mind. 10 Zeichen)" autocomplete="new-password">
       <div class="meter"><i id="newMeter"></i></div>
       <input id="newPw2" type="password" placeholder="Neues Passwort wiederholen" autocomplete="new-password">
       <button id="changePw">Passwort ändern</button>
+    </div>
+    <div class="card" id="rmPwCard">
+      <strong>🔓 Ohne Passwort öffnen</strong>
+      <small style="display:block">Der Tresor öffnet sich dann ohne Eingabe. ⚠️ Jeder mit deinem entsperrten Handy kommt hinein.</small>
+      <input id="rmPw" type="password" placeholder="Aktuelles Passwort zur Bestätigung" autocomplete="current-password">
+      <button id="removePw" class="sec">Passwort entfernen</button>
     </div>
 
     <h2>👤 Mein Profil</h2>
@@ -350,6 +368,7 @@ const un64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
 const rnd = n => crypto.getRandomValues(new Uint8Array(n));
 
 let key = null, salt = null, entries = [], settings = {...DEFAULT_SETTINGS}, demo = false;
+let noPw = false, rawKey = null, setupMode = 'pw';   // Tresor ohne Master-Passwort: zufälliger Schlüssel auf dem Gerät
 let filter = 'Alle', editing = null, idleTimer = null, busy = false, hiddenAt = 0, failCount = 0, blockedUntil = 0;
 let aiHistory = [];
 let view = (() => { try { return localStorage.getItem('ki-tresor-view') || 'index'; } catch { return 'index'; } })();
@@ -363,19 +382,21 @@ async function derive(pass, s, iter = ITER){
   const base = await crypto.subtle.importKey('raw', enc.encode(pass), 'PBKDF2', false, ['deriveKey']);
   return crypto.subtle.deriveKey({name:'PBKDF2', salt:s, iterations:iter, hash:'SHA-256'}, base, {name:'AES-GCM', length:256}, false, ['encrypt','decrypt']);
 }
+async function makeNoPwKey(){ const raw = rnd(32); rawKey = b64(raw); key = await importRaw(raw); salt = null; noPw = true; }
+const importRaw = raw => crypto.subtle.importKey('raw', raw, {name:'AES-GCM'}, false, ['encrypt','decrypt']);
 async function decryptRecord(r, pass){
-  const s = un64(r.salt), k = await derive(pass, s, r.iter || ITER);
+  const s = r.nopw ? null : un64(r.salt), k = r.nopw ? await importRaw(un64(r.key)) : await derive(pass, s, r.iter || ITER);
   const plain = JSON.parse(dec.decode(await crypto.subtle.decrypt({name:'AES-GCM', iv:un64(r.iv)}, k, un64(r.data))));
   // Version 1 speicherte nur die Liste, Version 2 ein Objekt mit Einstellungen
   const data = Array.isArray(plain) ? {entries:plain, settings:{}} : plain;
   if (!data || !Array.isArray(data.entries)) throw Error('Ungültig');
-  return {key:k, salt:s, entries:data.entries, settings:{...DEFAULT_SETTINGS, ...(data.settings || {})}, legacyPin:/^\d{6}$/.test(pass)};
+  return {key:k, salt:s, entries:data.entries, settings:{...DEFAULT_SETTINGS, ...(data.settings || {})}, legacyPin:!r.nopw && /^\d{6}$/.test(pass), noPw:!!r.nopw, raw:r.nopw ? r.key : null};
 }
 async function save(){
   if (demo) return;
   const iv = rnd(12);
   const data = await crypto.subtle.encrypt({name:'AES-GCM', iv}, key, enc.encode(JSON.stringify({entries, settings})));
-  localStorage.setItem(STORE, JSON.stringify({v:2, iter:ITER, salt:b64(salt), iv:b64(iv), data:b64(data)}));
+  localStorage.setItem(STORE, JSON.stringify(noPw ? {v:2, nopw:true, key:rawKey, iv:b64(iv), data:b64(data)} : {v:2, iter:ITER, salt:b64(salt), iv:b64(iv), data:b64(data)}));
 }
 function validEntry(e){ return e && typeof e.name === 'string' && FIELDS.every(f => e[f] == null || typeof e[f] === 'string' || typeof e[f] === 'number'); }
 
@@ -401,13 +422,19 @@ function generate(len = 18){
 
 /* ===== Anmeldung ===== */
 function hasVault(){ return !!localStorage.getItem(STORE); }
+function storedNoPw(){ try { return !!JSON.parse(localStorage.getItem(STORE)).nopw; } catch { return false; } }
 function intro(){
-  const exists = hasVault();
-  $('intro').textContent = exists ? 'Master-Passwort (oder alte PIN) eingeben' : 'Willkommen! Lege ein Master-Passwort fest (mindestens 10 Zeichen).';
-  $('pw2').hidden = exists; $('pwMeterBox').hidden = exists;
-  $('enter').textContent = exists ? 'Öffnen' : 'Tresor einrichten';
+  const exists = hasVault(), open = exists && storedNoPw(), none = !exists && setupMode === 'none';
+  $('modePick').hidden = exists; $('noPwWarn').hidden = !none;
+  $('mPw').classList.toggle('on', setupMode === 'pw'); $('mNo').classList.toggle('on', setupMode === 'none');
+  $('intro').textContent = open ? 'Dein Tresor ist ohne Passwort eingerichtet.' : exists ? 'Master-Passwort (oder alte PIN) eingeben' : none ? 'Willkommen! Tresor ohne Passwort einrichten.' : 'Willkommen! Wähle, wie du den Tresor öffnen möchtest:';
+  $('pw').hidden = open || none; $('pw2').hidden = exists || none; $('pwMeterBox').hidden = exists || none; $('loginHint').hidden = open || none;
+  $('pw').placeholder = exists ? 'Master-Passwort' : 'Master-Passwort festlegen (mind. 10 Zeichen)';
+  $('enter').textContent = open ? '🔓 Öffnen' : exists ? 'Öffnen' : 'Tresor einrichten';
   $('pw').autocomplete = exists ? 'current-password' : 'new-password';
 }
+$('mPw').onclick = () => { setupMode = 'pw'; intro(); };
+$('mNo').onclick = () => { setupMode = 'none'; intro(); };
 $('pw').addEventListener('input', () => { if (!hasVault()) meter($('pwMeter'), $('pw').value); });
 $('pw').addEventListener('keydown', e => { if (e.key === 'Enter') $('enter').click(); });
 $('pw2').addEventListener('keydown', e => { if (e.key === 'Enter') $('enter').click(); });
@@ -422,10 +449,15 @@ $('enter').onclick = async () => {
     const raw = localStorage.getItem(STORE);
     if (raw) {
       const r = await decryptRecord(JSON.parse(raw), p);
-      ({key, salt, entries, settings} = r);
+      ({key, salt, entries, settings} = r); noPw = r.noPw; rawKey = r.raw;
       $('pinBanner').hidden = !r.legacyPin;
       failCount = 0;
+    } else if (setupMode === 'none') {
+      await makeNoPwKey(); entries = []; settings = {...DEFAULT_SETTINGS};
+      await save();
+      $('pinBanner').hidden = true;
     } else {
+      noPw = false; rawKey = null;
       if (p.length < 10) throw {user:'Bitte mindestens 10 Zeichen verwenden.'};
       if (p !== $('pw2').value) throw {user:'Die beiden Passwörter stimmen nicht überein.'};
       salt = rnd(16); key = await derive(p, salt); entries = []; settings = {...DEFAULT_SETTINGS};
@@ -434,7 +466,7 @@ $('enter').onclick = async () => {
     }
     demo = false; showApp(); msg('Tresor geöffnet');
   } catch (e) {
-    key = null; salt = null; entries = [];
+    key = null; salt = null; entries = []; noPw = false; rawKey = null;
     if (e && e.user) msg(e.user);
     else { failCount++; if (failCount >= 5) blockedUntil = Date.now() + 30000 * (failCount - 4); msg('Falsches Passwort.'); }
   } finally {
@@ -460,9 +492,9 @@ function showApp(){
 }
 function lock(){
   clearTimeout(idleTimer); closeVoice(); $('talk').hidden = true;
-  key = null; salt = null; entries = []; settings = {...DEFAULT_SETTINGS}; demo = false; editing = null; aiHistory = [];
+  key = null; salt = null; entries = []; settings = {...DEFAULT_SETTINGS}; demo = false; editing = null; aiHistory = []; noPw = false; rawKey = null;
   $('form').reset(); $('results').replaceChildren(); $('chat').replaceChildren(); $('search').value = '';
-  for (const id of ['curPw','newPw','newPw2','aiKey','ask','pfName','pfStreet','pfZip','pfCity','pfAge','pfGender','pfBirthday','pfBirthplace']) $(id).value = '';
+  for (const id of ['curPw','newPw','newPw2','rmPw','aiKey','ask','pfName','pfStreet','pfZip','pfCity','pfAge','pfGender','pfBirthday','pfBirthplace']) $(id).value = '';
   for (const s of ['vault','assistant','settings','editor']) $(s).hidden = true;
   $('nav').hidden = true; $('login').hidden = false; $('shield').hidden = true;
   intro(); msg('Gesperrt');
@@ -1156,6 +1188,9 @@ $('talk').onclick = openVoice;
 
 /* ===== Einstellungen ===== */
 function loadSettingsForm(){
+  $('pwTitle').textContent = noPw ? '🔑 Master-Passwort festlegen' : '🔑 Master-Passwort ändern';
+  $('pwInfo').hidden = !noPw; $('curPw').hidden = noPw; $('rmPwCard').hidden = noPw || demo;
+  $('changePw').textContent = noPw ? 'Passwort festlegen' : 'Passwort ändern';
   for (const [id, f] of Object.entries(PF)) $(id).value = prof()[f] || '';
   $('lockMin').value = String(settings.lockMin || 2);
   $('aiKey').value = settings.aiKey || ''; $('aiModel').value = settings.aiModel || 'gemini-2.5-flash'; $('aiNames').checked = !!settings.aiNames;
@@ -1188,16 +1223,27 @@ $('changePw').onclick = async () => {
   if (n1 !== n2) { msg('Die neuen Passwörter stimmen nicht überein'); return; }
   $('changePw').disabled = true; $('changePw').textContent = 'Bitte warten …';
   try {
-    await decryptRecord(JSON.parse(localStorage.getItem(STORE)), cur);   // aktuelles Passwort prüfen
-    salt = rnd(16); key = await derive(n1, salt); await save();
-    $('pinBanner').hidden = true; msg('✅ Master-Passwort geändert');
+    if (!noPw) await decryptRecord(JSON.parse(localStorage.getItem(STORE)), cur);   // aktuelles Passwort prüfen
+    const was = noPw;
+    salt = rnd(16); key = await derive(n1, salt); noPw = false; rawKey = null; await save();
+    $('pinBanner').hidden = true; msg(was ? '✅ Master-Passwort festgelegt' : '✅ Master-Passwort geändert');
     for (const id of ['curPw','newPw','newPw2']) $(id).value = '';
     meter($('newMeter'), '');
   } catch { msg('Aktuelles Passwort ist falsch'); }
-  finally { $('changePw').disabled = false; $('changePw').textContent = 'Passwort ändern'; }
+  finally { $('changePw').disabled = false; loadSettingsForm(); }
+};
+$('removePw').onclick = async () => {
+  if (demo || noPw) return;
+  try { await decryptRecord(JSON.parse(localStorage.getItem(STORE)), $('rmPw').value); }
+  catch { msg('Aktuelles Passwort ist falsch'); return; }
+  if (!confirm('Passwort wirklich entfernen? Der Tresor öffnet sich dann ohne Eingabe – jeder mit deinem entsperrten Handy kommt hinein.')) return;
+  const old = {key, salt};
+  try { await makeNoPwKey(); await save(); $('pinBanner').hidden = true; $('rmPw').value = ''; loadSettingsForm(); msg('🔓 Tresor öffnet sich jetzt ohne Passwort'); }
+  catch { ({key, salt} = old); noPw = false; rawKey = null; msg('Speichern fehlgeschlagen'); }
 };
 $('export').onclick = () => {
   if (demo || !key) return;
+  if (noPw && !confirm('Dein Tresor hat kein Passwort – die Sicherungsdatei ist damit NICHT geschützt. Trotzdem herunterladen?')) return;
   const a = el('a', {href:URL.createObjectURL(new Blob([localStorage.getItem(STORE)], {type:'application/json'})), download:'tresor-sicherung-' + new Date().toISOString().slice(0, 10) + '.json'});
   document.body.append(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 2000);
@@ -1207,12 +1253,12 @@ $('import').onchange = async () => {
   const f = $('import').files[0]; if (!f || demo || !key) return;
   try {
     const r = JSON.parse(await f.text());
-    if (![1, 2].includes(r.v) || typeof r.data !== 'string' || typeof r.iv !== 'string' || typeof r.salt !== 'string') throw Error();
-    const p = prompt('Master-Passwort (oder PIN) der Sicherung'); if (!p) return;
+    if (![1, 2].includes(r.v) || typeof r.data !== 'string' || typeof r.iv !== 'string' || (r.nopw ? typeof r.key !== 'string' : typeof r.salt !== 'string')) throw Error();
+    const p = r.nopw ? '' : prompt('Master-Passwort (oder PIN) der Sicherung'); if (!r.nopw && !p) return;
     const d = await decryptRecord(r, p);
     if (!d.entries.every(e => validEntry(e) && typeof e.id === 'string')) throw Error();
     if (!key || !confirm('Aktuellen Tresor durch die Sicherung (' + d.entries.length + ' Einträge) ersetzen?')) return;
-    localStorage.setItem(STORE, JSON.stringify(r)); lock(); msg('Sicherung wiederhergestellt – mit dem Passwort der Sicherung öffnen.');
+    localStorage.setItem(STORE, JSON.stringify(r)); lock(); msg(r.nopw ? 'Sicherung wiederhergestellt – tippe auf „Öffnen“.' : 'Sicherung wiederhergestellt – mit dem Passwort der Sicherung öffnen.');
   } catch { msg('Wiederherstellen fehlgeschlagen (Datei oder Passwort falsch)'); }
   finally { $('import').value = ''; }
 };
@@ -1246,7 +1292,46 @@ addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvt = 
 $('installBtn').onclick = async () => { if (!installEvt) return; installEvt.prompt(); await installEvt.userChoice; installEvt = null; $('installBtn').hidden = true; };
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
 
+/* ===== Zum Aktualisieren nach unten ziehen ===== */
+const myVersion = ($('appVer').textContent.match(/Version (\d+(?:\.\d+)*)/) || [])[1] || '';
+async function refreshApp(){
+  let fresh = '';
+  try {
+    const t = await (await fetch('index.html?check=' + Date.now(), {cache:'no-store'})).text();
+    fresh = (t.match(/Version (\d+(?:\.\d+)*) ·/) || [])[1] || '';
+  } catch {}
+  if (fresh && fresh !== myVersion) {
+    msg('⬆️ Neue Version ' + fresh + ' wird geladen' + (key && !noPw ? ' – danach bitte wieder entsperren' : '') + ' …');
+    await new Promise(r => setTimeout(r, 1200));
+    location.replace(location.pathname + '?v=' + encodeURIComponent(fresh));
+    return;
+  }
+  if (key || demo) { render(); updateAiMode(); }
+  msg(fresh ? '✅ Alles aktuell (Version ' + myVersion + ')' : '✅ Aktualisiert');
+}
+(() => {
+  const ind = $('ptr'), MAX = 110, TRIG = 70;
+  let y0 = null, pull = 0, working = false;
+  const blocked = () => working || !$('voice').hidden || !$('shield').hidden;
+  function show(d){ ind.classList.remove('back'); ind.style.opacity = Math.min(1, d / 50); ind.style.transform = 'translateY(' + d + 'px) rotate(' + (d * 3) + 'deg)'; ind.classList.toggle('ready', d >= TRIG); }
+  function hide(){ ind.classList.add('back'); ind.classList.remove('ready', 'spin'); ind.style.opacity = 0; ind.style.transform = 'translateY(0)'; }
+  addEventListener('touchstart', e => { y0 = (window.scrollY <= 0 && e.touches.length === 1 && !blocked()) ? e.touches[0].clientY : null; pull = 0; }, {passive:true});
+  addEventListener('touchmove', e => {
+    if (y0 === null) return;
+    const dy = e.touches[0].clientY - y0;
+    if (dy <= 0 || window.scrollY > 0) { pull = 0; hide(); return; }
+    pull = Math.min(MAX, dy * 0.5); show(pull);
+  }, {passive:true});
+  addEventListener('touchend', async () => {
+    if (y0 === null) return; y0 = null;
+    if (pull < TRIG) { hide(); return; }
+    working = true; ind.style.transform = 'translateY(' + TRIG + 'px)'; ind.classList.add('spin');
+    try { await refreshApp(); } finally { working = false; setTimeout(hide, 300); }
+  });
+})();
+
 intro();
+if (hasVault() && storedNoPw()) $('enter').click();   // ohne Passwort: direkt öffnen
 </script>
 </body>
 </html>
