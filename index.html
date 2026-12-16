@@ -178,7 +178,7 @@ button.rec,#talk:active{background:linear-gradient(135deg,#dc2626,#f43f5e)!impor
 <div id="shield" hidden>🔒</div>
 <div id="ptr" aria-hidden="true"><span>↻</span></div>
 <main>
-  <header class="top"><img src="icon-192.png" alt=""><div><h1>KI-Tresor</h1><small id="appVer">Version 3.4 · AES-256 auf deinem Gerät</small></div></header>
+  <header class="top"><img src="icon-192.png" alt=""><div><h1>KI-Tresor</h1><small id="appVer">Version 3.5 · AES-256 auf deinem Gerät</small></div></header>
   <p id="status" role="status"></p>
 
   <!-- ANMELDUNG -->
@@ -191,6 +191,7 @@ button.rec,#talk:active{background:linear-gradient(135deg,#dc2626,#f43f5e)!impor
       <input id="pw" type="password" autocomplete="current-password" placeholder="Master-Passwort" enterkeyhint="go">
       <input id="pw2" type="password" autocomplete="new-password" placeholder="Master-Passwort wiederholen" hidden>
       <div class="meter" id="pwMeterBox" hidden><i id="pwMeter"></i></div>
+      <button id="bioBtn" hidden>😀 Mit Face ID öffnen</button>
       <button id="enter">Öffnen</button>
       <button id="demo" class="sec">Demo ansehen (ohne Speicherung)</button>
       <small id="loginHint">Tipp: Ein Satz aus 4–5 Wörtern ist sicher und gut zu merken, z. B. „Kaffee-Rad-Mond-Tisch-42“.<br>Wenn du das Master-Passwort vergisst, kann niemand die Daten wiederherstellen.</small>
@@ -247,6 +248,13 @@ button.rec,#talk:active{background:linear-gradient(135deg,#dc2626,#f43f5e)!impor
       <div class="meter"><i id="newMeter"></i></div>
       <input id="newPw2" type="password" placeholder="Neues Passwort wiederholen" autocomplete="new-password">
       <button id="changePw">Passwort ändern</button>
+    </div>
+    <div class="card" id="bioCard">
+      <strong>😀 Face ID / Gesichtserkennung</strong>
+      <small id="bioInfo" style="display:block"></small>
+      <input id="bioPw" type="password" placeholder="Master-Passwort zur Bestätigung" autocomplete="current-password">
+      <button id="bioOn">Face ID einrichten</button>
+      <button id="bioOff" class="sec" hidden>Face ID ausschalten</button>
     </div>
     <div class="card" id="rmPwCard">
       <strong>🔓 Ohne Passwort öffnen</strong>
@@ -428,6 +436,47 @@ function generate(len = 18){
   }
 }
 
+/* ===== Face ID (Passkey mit PRF) =====
+   Das Master-Passwort wird mit einem Schlüssel verschlüsselt, den nur Face ID / Touch ID
+   über den Passkey freigibt. Ohne Gesicht/Finger bleibt es unlesbar. */
+const BIO = 'ki-tresor-bio';
+const bioData = () => { try { return JSON.parse(localStorage.getItem(BIO)); } catch { return null; } };
+const bioOff = () => { try { localStorage.removeItem(BIO); } catch {} };
+const bioSupported = () => !!(window.PublicKeyCredential && navigator.credentials && crypto.subtle);
+async function bioKey(credId, prfSalt){
+  const a = await navigator.credentials.get({publicKey:{challenge:rnd(32), allowCredentials:[{type:'public-key', id:credId}], userVerification:'required', timeout:60000, extensions:{prf:{eval:{first:prfSalt}}}}});
+  const out = a && a.getClientExtensionResults().prf?.results?.first;
+  if (!out) throw {user:'Dein Gerät unterstützt Face ID im Browser noch nicht (iPhone: iOS 18 oder neuer nötig).'};
+  const base = await crypto.subtle.importKey('raw', out, 'HKDF', false, ['deriveKey']);
+  return crypto.subtle.deriveKey({name:'HKDF', hash:'SHA-256', salt:prfSalt, info:enc.encode('ki-tresor-faceid')}, base, {name:'AES-GCM', length:256}, false, ['encrypt','decrypt']);
+}
+async function bioSetup(pass){
+  if (!bioSupported()) throw {user:'Dieser Browser unterstützt keine Gesichtserkennung.'};
+  const prfSalt = rnd(32);
+  const c = await navigator.credentials.create({publicKey:{
+    rp:{name:'KI-Tresor'}, user:{id:rnd(16), name:'KI-Tresor', displayName:'KI-Tresor'}, challenge:rnd(32),
+    pubKeyCredParams:[{type:'public-key', alg:-7}, {type:'public-key', alg:-257}],
+    authenticatorSelection:{authenticatorAttachment:'platform', residentKey:'preferred', userVerification:'required'},
+    timeout:60000, extensions:{prf:{eval:{first:prfSalt}}}}});
+  const ext = c.getClientExtensionResults().prf;
+  if (ext && ext.enabled === false) throw {user:'Dein Gerät unterstützt Face ID im Browser noch nicht (iPhone: iOS 18 oder neuer nötig).'};
+  const credId = new Uint8Array(c.rawId);
+  const k = await bioKey(credId, prfSalt), iv = rnd(12);
+  const data = await crypto.subtle.encrypt({name:'AES-GCM', iv}, k, enc.encode(pass));
+  localStorage.setItem(BIO, JSON.stringify({v:1, id:b64(credId), salt:b64(prfSalt), iv:b64(iv), data:b64(data)}));
+}
+async function bioPassword(){
+  const d = bioData(); if (!d) throw {user:'Face ID ist nicht eingerichtet.'};
+  const k = await bioKey(un64(d.id), un64(d.salt));
+  return dec.decode(await crypto.subtle.decrypt({name:'AES-GCM', iv:un64(d.iv)}, k, un64(d.data)));
+}
+function bioErr(e){
+  if (e && e.user) return e.user;
+  if (e && e.name === 'NotAllowedError') return 'Face ID abgebrochen.';
+  if (e && e.name === 'InvalidStateError') return 'Für dieses Gerät ist schon ein Face-ID-Zugang vorhanden – bitte erneut versuchen.';
+  return 'Face ID hat nicht geklappt' + (e && e.name ? ' (' + e.name + ')' : '') + '.';
+}
+
 /* ===== Anmeldung ===== */
 function hasVault(){ return !!localStorage.getItem(STORE); }
 function storedNoPw(){ try { return !!JSON.parse(localStorage.getItem(STORE)).nopw; } catch { return false; } }
@@ -440,6 +489,8 @@ function intro(){
   $('pw').placeholder = exists ? 'Master-Passwort' : 'Master-Passwort festlegen (mind. 10 Zeichen)';
   $('enter').textContent = open ? '🔓 Öffnen' : exists ? 'Öffnen' : 'Tresor einrichten';
   $('pw').autocomplete = exists ? 'current-password' : 'new-password';
+  $('bioBtn').hidden = !(exists && !open && bioData());
+  $('enter').classList.toggle('sec', !$('bioBtn').hidden);
 }
 $('mPw').onclick = () => { setupMode = 'pw'; intro(); };
 $('mNo').onclick = () => { setupMode = 'none'; intro(); };
@@ -476,10 +527,18 @@ $('enter').onclick = async () => {
   } catch (e) {
     key = null; salt = null; entries = []; noPw = false; rawKey = null;
     if (e && e.user) msg(e.user);
+    else if (viaBio) { bioOff(); msg('Face ID passt nicht mehr zum Passwort – bitte mit Passwort öffnen und Face ID neu einrichten.'); }
     else { failCount++; if (failCount >= 5) blockedUntil = Date.now() + 30000 * (failCount - 4); msg('Falsches Passwort.'); }
   } finally {
-    busy = false; $('enter').disabled = false; $('pw').value = ''; $('pw2').value = ''; intro();
+    viaBio = false; busy = false; $('enter').disabled = false; $('pw').value = ''; $('pw2').value = ''; intro();
   }
+};
+let viaBio = false;
+$('bioBtn').onclick = async () => {
+  if (busy) return;
+  let p;
+  try { p = await bioPassword(); } catch (e) { msg(bioErr(e)); return; }
+  viaBio = true; $('pw').value = p; await $('enter').onclick(); viaBio = false;
 };
 $('demo').onclick = () => {
   demo = true; settings = {...DEFAULT_SETTINGS};
@@ -502,7 +561,7 @@ function lock(){
   clearTimeout(idleTimer); closeVoice(); $('talk').hidden = true;
   key = null; salt = null; entries = []; settings = {...DEFAULT_SETTINGS}; demo = false; editing = null; aiHistory = []; noPw = false; rawKey = null;
   $('form').reset(); $('results').replaceChildren(); $('chat').replaceChildren(); $('search').value = '';
-  for (const id of ['curPw','newPw','newPw2','rmPw','aiKey','ask','pfName','pfStreet','pfZip','pfCity','pfAge','pfGender','pfBirthday','pfBirthplace']) $(id).value = '';
+  for (const id of ['curPw','newPw','newPw2','rmPw','bioPw','aiKey','ask','pfName','pfStreet','pfZip','pfCity','pfAge','pfGender','pfBirthday','pfBirthplace']) $(id).value = '';
   for (const s of ['vault','assistant','settings','editor']) $(s).hidden = true;
   $('nav').hidden = true; $('login').hidden = false; $('shield').hidden = true;
   intro(); msg('Gesperrt');
@@ -1236,6 +1295,10 @@ function loadSettingsForm(){
   $('pwTitle').textContent = noPw ? '🔑 Master-Passwort festlegen' : '🔑 Master-Passwort ändern';
   $('pwInfo').hidden = !noPw; $('curPw').hidden = noPw; $('rmPwCard').hidden = noPw || demo;
   $('changePw').textContent = noPw ? 'Passwort festlegen' : 'Passwort ändern';
+  const bio = !!bioData();
+  $('bioCard').hidden = noPw || demo;
+  $('bioInfo').textContent = bio ? '✅ Aktiv – der Tresor lässt sich mit deinem Gesicht öffnen. Das Master-Passwort funktioniert weiterhin.' : 'Öffne den Tresor mit deinem Gesicht statt das Passwort zu tippen. Dein Master-Passwort bleibt verschlüsselt auf diesem Gerät und wird nur nach Face ID freigegeben.';
+  $('bioPw').hidden = bio; $('bioOn').hidden = bio; $('bioOff').hidden = !bio;
   for (const [id, f] of Object.entries(PF)) $(id).value = prof()[f] || '';
   $('lockMin').value = String(settings.lockMin || 2);
   $('aiKey').value = settings.aiKey || ''; keyInfo(); $('aiModel').value = settings.aiModel || 'gemini-3.5-flash'; $('aiNames').checked = !!settings.aiNames;
@@ -1311,19 +1374,31 @@ $('changePw').onclick = async () => {
     if (!noPw) await decryptRecord(JSON.parse(localStorage.getItem(STORE)), cur);   // aktuelles Passwort prüfen
     const was = noPw;
     salt = rnd(16); key = await derive(n1, salt); noPw = false; rawKey = null; await save();
-    $('pinBanner').hidden = true; msg(was ? '✅ Master-Passwort festgelegt' : '✅ Master-Passwort geändert');
+    const hadBio = !!bioData(); bioOff();
+    $('pinBanner').hidden = true; msg((was ? '✅ Master-Passwort festgelegt' : '✅ Master-Passwort geändert') + (hadBio ? ' – bitte Face ID neu einrichten' : ''));
     for (const id of ['curPw','newPw','newPw2']) $(id).value = '';
     meter($('newMeter'), '');
   } catch { msg('Aktuelles Passwort ist falsch'); }
   finally { $('changePw').disabled = false; loadSettingsForm(); }
 };
+$('bioOn').onclick = async () => {
+  if (demo || noPw) return;
+  const p = $('bioPw').value;
+  try { await decryptRecord(JSON.parse(localStorage.getItem(STORE)), p); }
+  catch { msg('Master-Passwort ist falsch'); return; }
+  $('bioOn').disabled = true;
+  try { await bioSetup(p); $('bioPw').value = ''; msg('✅ Face ID eingerichtet – beim nächsten Öffnen einfach anschauen'); }
+  catch (e) { bioOff(); msg(bioErr(e)); }
+  finally { $('bioOn').disabled = false; loadSettingsForm(); }
+};
+$('bioOff').onclick = () => { bioOff(); loadSettingsForm(); msg('Face ID ausgeschaltet'); };
 $('removePw').onclick = async () => {
   if (demo || noPw) return;
   try { await decryptRecord(JSON.parse(localStorage.getItem(STORE)), $('rmPw').value); }
   catch { msg('Aktuelles Passwort ist falsch'); return; }
   if (!confirm('Passwort wirklich entfernen? Der Tresor öffnet sich dann ohne Eingabe – jeder mit deinem entsperrten Handy kommt hinein.')) return;
   const old = {key, salt};
-  try { await makeNoPwKey(); await save(); $('pinBanner').hidden = true; $('rmPw').value = ''; loadSettingsForm(); msg('🔓 Tresor öffnet sich jetzt ohne Passwort'); }
+  try { await makeNoPwKey(); await save(); bioOff(); $('pinBanner').hidden = true; $('rmPw').value = ''; loadSettingsForm(); msg('🔓 Tresor öffnet sich jetzt ohne Passwort'); }
   catch { ({key, salt} = old); noPw = false; rawKey = null; msg('Speichern fehlgeschlagen'); }
 };
 $('export').onclick = () => {
@@ -1343,7 +1418,7 @@ $('import').onchange = async () => {
     const d = await decryptRecord(r, p);
     if (!d.entries.every(e => validEntry(e) && typeof e.id === 'string')) throw Error();
     if (!key || !confirm('Aktuellen Tresor durch die Sicherung (' + d.entries.length + ' Einträge) ersetzen?')) return;
-    localStorage.setItem(STORE, JSON.stringify(r)); lock(); msg(r.nopw ? 'Sicherung wiederhergestellt – tippe auf „Öffnen“.' : 'Sicherung wiederhergestellt – mit dem Passwort der Sicherung öffnen.');
+    localStorage.setItem(STORE, JSON.stringify(r)); bioOff(); lock(); msg(r.nopw ? 'Sicherung wiederhergestellt – tippe auf „Öffnen“.' : 'Sicherung wiederhergestellt – mit dem Passwort der Sicherung öffnen.');
   } catch { msg('Wiederherstellen fehlgeschlagen (Datei oder Passwort falsch)'); }
   finally { $('import').value = ''; }
 };
@@ -1362,7 +1437,7 @@ $('wipe').onclick = () => {
   if (demo) return;
   if (!confirm('Wirklich ALLE Einträge auf diesem Gerät löschen? Das kann nicht rückgängig gemacht werden.')) return;
   if (prompt('Zur Bestätigung LÖSCHEN eintippen') !== 'LÖSCHEN') return;
-  localStorage.removeItem(STORE); lock(); msg('Tresor gelöscht');
+  localStorage.removeItem(STORE); bioOff(); lock(); msg('Tresor gelöscht');
 };
 
 /* ===== Installation / Offline ===== */
